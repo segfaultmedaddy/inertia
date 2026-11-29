@@ -5,6 +5,9 @@ import "go.segfaultmedaddy.com/inertia/internal/inertiaprop"
 // RenderContext contains all configuration and data for rendering an Inertia.js page response.
 // It includes props, validation errors, history management options, and performance settings.
 type RenderContext struct {
+	// PreserveBigIntegers overrides the renderer's default for this page.
+	PreserveBigIntegers *bool
+
 	// T is custom data passed to the HTML template via html/template.
 	T any
 
