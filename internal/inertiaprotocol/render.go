@@ -37,6 +37,7 @@ type Context struct {
 	Component        string
 	Version          string
 	Props            []inertiaprop.Prop
+	Flash            map[string]any
 	SharedProps      []inertiaprop.Prop
 	PreserveFragment bool
 	ClearHistory     bool
@@ -132,6 +133,7 @@ func (r *Renderer) Render(
 	return &Page{
 		Component:        renderCtx.Component,
 		Props:            nestProps(props),
+		Flash:            renderCtx.Flash,
 		DeferredProps:    makeDeferredProps(req, renderCtx.Component, declared),
 		ScrollProps:      makeScrollProps(scrollProps, req.ResetProps, props),
 		OnceProps:        makeOnceProps(metadata),

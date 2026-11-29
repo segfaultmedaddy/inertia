@@ -8,6 +8,9 @@ type RenderContext struct {
 	// T is custom data passed to the HTML template via html/template.
 	T any
 
+	// Flash contains one-time data included in this page.
+	Flash map[string]any
+
 	// Props are the properties sent to the page component.
 	Props []inertiaprop.Prop
 
