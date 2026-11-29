@@ -1,6 +1,7 @@
 package inertiaprotocol
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,7 +14,6 @@ import (
 
 	"go.segfaultmedaddy.com/inertia/inertiaotel"
 	"go.segfaultmedaddy.com/inertia/internal/inertiaprop"
-	"go.segfaultmedaddy.com/inertia/internal/sliceutil"
 )
 
 var d = debug.Debuglog("inertiaprotocol") //nolint:gochecknoglobals
@@ -97,34 +97,49 @@ func (r *Renderer) Render(
 		renderCtx.Component, req.PartialComponent,
 		len(renderCtx.Props), len(renderCtx.SharedProps))
 
-	props, rescuedProps, err := r.resolveProps(ctx, req, renderCtx.Component, renderCtx.Props)
+	declared := uniqueProps(renderCtx.Props)
+	partial := req.PartialComponent == renderCtx.Component
+	filter := partialFilter{only: req.PartialData, except: req.PartialExcept}
+
+	props, rescuedProps, err := r.resolveProps(ctx, req, partial, filter, declared)
 	if err != nil {
 		return nil, err
 	}
 
-	mergeProps, err := makeMergeProps(
-		renderCtx.Props,
-		req.ResetProps,
-		req.ScrollMergeIntent,
-	)
+	metadata := declared
+	scrollProps := declared
+
+	if partial {
+		metadata = nil
+		scrollProps = nil
+
+		for _, prop := range declared {
+			key := prop.Key()
+			if _, ok := props[key]; ok {
+				scrollProps = append(scrollProps, prop)
+				if filter.includes(key) {
+					metadata = append(metadata, prop)
+				}
+			}
+		}
+	}
+
+	mergeProps, err := makeMergeProps(metadata, req.ResetProps, req.ScrollMergeIntent)
 	if err != nil {
 		return nil, err
 	}
 
 	return &Page{
-		Component:      renderCtx.Component,
-		Props:          props,
-		DeferredProps:  makeDeferredProps(req, renderCtx.Component, renderCtx.Props),
-		ScrollProps:    makeScrollProps(renderCtx.Props, req.ResetProps),
-		OnceProps:      makeOnceProps(renderCtx.Props),
-		MergeProps:     mergeProps.append,
-		PrependProps:   mergeProps.prepend,
-		DeepMergeProps: mergeProps.deepMerge,
-		MatchPropsOn:   mergeProps.matchOn,
-		SharedProps: sliceutil.Map(
-			renderCtx.SharedProps,
-			func(p inertiaprop.Prop) string { return p.Key() },
-		),
+		Component:        renderCtx.Component,
+		Props:            nestProps(props),
+		DeferredProps:    makeDeferredProps(req, renderCtx.Component, declared),
+		ScrollProps:      makeScrollProps(scrollProps, req.ResetProps, props),
+		OnceProps:        makeOnceProps(metadata),
+		MergeProps:       mergeProps.append,
+		PrependProps:     mergeProps.prepend,
+		DeepMergeProps:   mergeProps.deepMerge,
+		MatchPropsOn:     mergeProps.matchOn,
+		SharedProps:      sharedPropKeys(renderCtx.SharedProps),
 		RescuedProps:     rescuedProps,
 		URL:              req.URL,
 		Version:          renderCtx.Version,
@@ -140,20 +155,12 @@ func (r *Renderer) Render(
 func (r *Renderer) resolveProps(
 	ctx context.Context,
 	req Request,
-	componentName string,
+	partial bool,
+	filter partialFilter,
 	props []inertiaprop.Prop,
 ) (map[string]any, []string, error) {
-	if req.PartialComponent == componentName {
-		d("partial reload for %q whitelist=%v except=%v",
-			componentName, req.PartialData, req.PartialExcept)
-
-		return r.resolvePartialComponentRequest(
-			ctx,
-			props,
-			req.PartialData,
-			req.PartialExcept,
-			req.ExceptOnceProps,
-		)
+	if partial {
+		return r.resolvePartialComponentRequest(ctx, props, filter)
 	}
 
 	m := make(map[string]any, len(props))
@@ -185,24 +192,8 @@ func (r *Renderer) resolveProps(
 func (r *Renderer) resolvePartialComponentRequest(
 	ctx context.Context,
 	props []inertiaprop.Prop,
-	whitelist, blacklist, exceptOnceProps []string,
+	filter partialFilter,
 ) (map[string]any, []string, error) {
-	props = sliceutil.Filter(props, func(prop inertiaprop.Prop) bool {
-		key := prop.Key()
-		if shouldSkipOnceProp(prop, exceptOnceProps) {
-			return len(whitelist) > 0 && slices.Contains(whitelist, key)
-		}
-
-		if !prop.BypassPartialFilters() {
-			if len(whitelist) > 0 && !slices.Contains(whitelist, key) ||
-				len(blacklist) > 0 && slices.Contains(blacklist, key) {
-				return false
-			}
-		}
-
-		return true
-	})
-
 	m := make(map[string]any, len(props))
 	concurrentProps := make([]inertiaprop.Prop, 0, len(props))
 
@@ -214,6 +205,9 @@ func (r *Renderer) resolvePartialComponentRequest(
 
 	for _, prop := range props {
 		key := prop.Key()
+		if !prop.BypassPartialFilters() && !filter.selects(key) {
+			continue
+		}
 
 		if prop.Concurrent() {
 			concurrentProps = append(concurrentProps, prop)
@@ -238,7 +232,7 @@ func (r *Renderer) resolvePartialComponentRequest(
 				)
 			}
 
-			m[key] = val
+			m[key] = filter.value(prop, val)
 		}
 	}
 
@@ -267,7 +261,7 @@ func (r *Renderer) resolvePartialComponentRequest(
 			)
 		}
 
-		m[key] = val
+		m[key] = filter.value(prop, val)
 	default:
 		d("resolving %d props concurrently", len(concurrentProps))
 
@@ -313,7 +307,7 @@ func (r *Renderer) resolvePartialComponentRequest(
 				)
 			}
 
-			m[key] = result.Value
+			m[key] = filter.value(prop, result.Value)
 		}
 	}
 
@@ -328,7 +322,7 @@ func (r *Renderer) resolvePartialComponentRequest(
 // from being returned to a client.
 func shouldSkipOnceProp(prop inertiaprop.Prop, exceptOnceProps []string) bool {
 	once, ok := prop.Onceable()
-	if !ok || once.Fresh || !slices.Contains(exceptOnceProps, once.Key) {
+	if !ok || once.Fresh || !slices.Contains(exceptOnceProps, cmp.Or(once.Key, prop.Key())) {
 		return false
 	}
 
@@ -393,7 +387,7 @@ func makeOnceProps(props []inertiaprop.Prop) map[string]OnceProp {
 			continue
 		}
 
-		m[once.Key] = OnceProp{
+		m[cmp.Or(once.Key, prop.Key())] = OnceProp{
 			Prop:      prop.Key(),
 			ExpiresAt: once.ExpiresAt,
 		}
@@ -506,7 +500,7 @@ func makeMergeProps(props []inertiaprop.Prop, resetKeys []string, scrollMergeInt
 	return m, nil
 }
 
-func makeScrollProps(props []inertiaprop.Prop, resetKeys []string) map[string]ScrollProp {
+func makeScrollProps(props []inertiaprop.Prop, resetKeys []string, values map[string]any) map[string]ScrollProp {
 	m := make(map[string]ScrollProp)
 
 	for _, prop := range props {
@@ -516,6 +510,10 @@ func makeScrollProps(props []inertiaprop.Prop, resetKeys []string) map[string]Sc
 		}
 
 		key := prop.Key()
+		if _, ok := values[key]; !ok {
+			continue
+		}
+
 		m[key] = ScrollProp{
 			PageName:     scroll.PageName,
 			PreviousPage: scroll.PreviousPage,

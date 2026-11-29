@@ -12,6 +12,7 @@ var _ inertiaprop.Prop = (*Prop)(nil)
 
 // Config holds the configuration for a Prop.
 type Config struct {
+	once       *inertiaprop.OnceOpts
 	concurrent bool
 }
 
@@ -21,9 +22,15 @@ type Option func(*Config)
 // WithConcurrent enables concurrent resolution for the prop.
 func WithConcurrent(config *Config) { config.concurrent = true }
 
+// WithOnce allows the client to remember the prop once it has been loaded.
+func WithOnce(once *inertiaprop.OnceOpts) Option {
+	return func(config *Config) { config.once = once }
+}
+
 // Prop is a lazily-evaluated prop included only during partial reloads when explicitly requested.
 type Prop struct {
 	val        inertiaprop.Lazy
+	once       *inertiaprop.Onceable
 	key        string
 	concurrent bool
 }
@@ -44,6 +51,7 @@ func New(key string, val inertiaprop.Lazy, opts ...Option) *Prop {
 
 	return &Prop{
 		val:        val,
+		once:       inertiaprop.ToOnceable(cfg.once),
 		key:        key,
 		concurrent: cfg.concurrent,
 	}
@@ -57,5 +65,5 @@ func (p *Prop) BypassPartialFilters() bool                  { return false }
 func (p *Prop) Deferrable() (*inertiaprop.Deferrable, bool) { return nil, false }
 func (p *Prop) Mergeable() (*inertiaprop.Mergeable, bool)   { return nil, false }
 func (p *Prop) Scrollable() (*inertiaprop.Scrollable, bool) { return nil, false }
-func (p *Prop) Onceable() (*inertiaprop.Onceable, bool)     { return nil, false }
+func (p *Prop) Onceable() (*inertiaprop.Onceable, bool)     { return p.once, p.once != nil }
 func (p *Prop) Concurrent() bool                            { return p.concurrent }
