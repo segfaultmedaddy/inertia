@@ -227,12 +227,18 @@ func (r *Renderer) render(
 
 	debug.Assert(page != nil, "rendered page must not be nil")
 
+	observer, _ := ctx.Value(observerKey{}).(pageObserver)
+
 	if req.IsInertia {
 		d("Received inertia request, sending JSON response: %s", req.URL)
 
 		body, err := json.Marshal(page, r.jsonMarshalOpts...)
 		if err != nil {
 			return Response{}, fmt.Errorf("inertia: failed to encode JSON response: %w", err)
+		}
+
+		if observer.observe != nil {
+			observer.observe(page)
 		}
 
 		return Response{
@@ -282,6 +288,8 @@ func (r *Renderer) render(
 		data.InertiaBody = body
 	}
 
+	data.InertiaBody += observer.discovery
+
 	body := bufPool.Get().(*bytes.Buffer) //nolint:forcetypeassert
 	body.Reset()
 
@@ -292,6 +300,10 @@ func (r *Renderer) render(
 
 	if err := r.t.Execute(body, &data); err != nil {
 		return Response{}, fmt.Errorf("inertia: failed to execute HTML template: %w", err)
+	}
+
+	if observer.observe != nil {
+		observer.observe(page)
 	}
 
 	return Response{
