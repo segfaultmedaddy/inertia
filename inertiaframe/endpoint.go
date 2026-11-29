@@ -6,7 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/go-json-experiment/json"
@@ -192,6 +193,10 @@ type handler[M any] struct {
 }
 
 func (h *handler[M]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.hasPrecognition {
+		w.Header().Add(inertiaheader.HeaderVary, inertiaheader.HeaderPrecognition)
+	}
+
 	if err := h.serve(w, r); err != nil {
 		h.metrics.errorResponsesCounter.Add(r.Context(), 1)
 		h.errorHandler.ServeHTTP(w, r, err)
@@ -339,7 +344,8 @@ func (h *handler[M]) render(
 		return fmt.Errorf("inertiaframe: failed to get session: %w", err)
 	}
 
-	if errs := sess.ValidationErrors(); errs != nil {
+	errs := sess.ValidationErrors()
+	if len(errs) > 0 {
 		renderCtx.ErrorBag = sess.ErrorBag()
 		renderCtx.AddValidationErrorer(inertia.ValidationErrors(errs))
 
@@ -366,39 +372,58 @@ func (h *handler[M]) render(
 		len(renderCtx.SharedProps),
 	)
 
-	if err := inertia.Render(w, r, componentName, renderCtx); err != nil {
+	scope := inertiahttp.RenderScopeFromRequest(r)
+
+	resp, err := scope.Render(r.Context(), componentName, renderCtx)
+	if err != nil {
 		return fmt.Errorf("inertiaframe: failed to render: %w", err)
 	}
 
-	return nil
+	if len(errs) > 0 {
+		sess.Clear(w)
+	}
+
+	return resp.Write(w, http.StatusOK) //nolint:wrapcheck
 }
 
 func (h *handler[M]) handlePrecognition(
 	w http.ResponseWriter,
-	ineriaReq inertiahttp.Request,
+	req inertiahttp.Request,
 	verr inertia.ValidationErrorer,
 ) error {
 	header := w.Header()
 	header.Set(inertiaheader.HeaderPrecognition, inertiaheader.HeaderValueTrue)
-	header.Add(inertiaheader.HeaderVary, inertiaheader.HeaderPrecognition)
 
 	if verr != nil {
 		errorsMap := make(map[string][]string, verr.Len())
 
-		errs := verr.ValidationErrors()
-		for _, err := range errs {
-			field := err.Field()
+		patterns := make([]*regexp.Regexp, 0, len(req.PrecognitionProps))
+		for _, field := range req.PrecognitionProps {
+			expr := strings.ReplaceAll(regexp.QuoteMeta(field), `\*`, `[^.]+`)
 
-			// TODO: implement pattern matching for fields validation since laravel allows it.
-			if (len(ineriaReq.PrecognitionProps) > 0 &&
-				slices.Contains(ineriaReq.PrecognitionProps, field)) ||
-				len(ineriaReq.PrecognitionProps) == 0 {
+			pattern, err := regexp.Compile(`^` + expr + `$`)
+			if err != nil {
+				return fmt.Errorf("inertiaframe: invalid precognition field %q: %w", field, err)
+			}
+
+			patterns = append(patterns, pattern)
+		}
+
+		for _, err := range verr.ValidationErrors() {
+			field := err.Field()
+			if len(patterns) == 0 {
 				errorsMap[field] = append(errorsMap[field], err.Error())
+				continue
+			}
+
+			for _, pattern := range patterns {
+				if pattern.MatchString(field) {
+					errorsMap[field] = append(errorsMap[field], err.Error())
+					break
+				}
 			}
 		}
 
-		// Unfortunately, we don't have an easy way to apply the filter in validation
-		// function similar to Laravel, so we have to apply filter aftreward.
 		if len(errorsMap) > 0 {
 			header.Set(inertiaheader.HeaderContentType, inertiaheader.ContentTypeJSON)
 			w.WriteHeader(http.StatusUnprocessableEntity)
