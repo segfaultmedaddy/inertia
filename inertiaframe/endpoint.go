@@ -322,6 +322,7 @@ func (h *handler[M]) render(
 	if optioner, ok := execResp.(ResponseOptioner); ok {
 		opts := optioner.Options()
 
+		renderCtx.Status = opts.Status
 		renderCtx.ClearHistory = opts.ClearHistory
 		renderCtx.EncryptHistory = opts.EncryptHistory
 
@@ -383,7 +384,7 @@ func (h *handler[M]) render(
 		sess.Clear(w)
 	}
 
-	return resp.Write(w, http.StatusOK) //nolint:wrapcheck
+	return resp.Write(w, renderCtx.Status) //nolint:wrapcheck
 }
 
 func (h *handler[M]) handlePrecognition(
