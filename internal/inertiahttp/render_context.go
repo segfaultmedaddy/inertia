@@ -16,6 +16,9 @@ type RenderContext struct {
 
 	validationErrors []scopedValidationError
 
+	// Status is the HTTP status of the page. The default is 200 OK.
+	Status int
+
 	// EncryptHistory instructs the client to encrypt the history state for this page.
 	EncryptHistory bool
 
