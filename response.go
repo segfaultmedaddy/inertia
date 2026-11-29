@@ -86,18 +86,18 @@ func (w *responseWriter) flush() {
 		return
 	}
 
-	defer func() {
-		w.buf.Reset()
-		bufPool.Put(w.buf)
-		w.buf = nil
-	}()
-
 	w.flushed = true
 
 	d("flush status=%d bytes=%d", w.statusCode, w.size)
 
 	w.ResponseWriter.WriteHeader(w.statusCode)
 	_, _ = w.ResponseWriter.Write(w.buf.Bytes())
+}
+
+func (w *responseWriter) release() {
+	w.buf.Reset()
+	bufPool.Put(w.buf)
+	w.buf = nil
 }
 
 // Render sends an Inertia.js page response with the specified component and context.

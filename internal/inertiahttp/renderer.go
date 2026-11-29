@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"html/template"
+	"maps"
 	"net/http"
 	"runtime"
 	"strings"
@@ -159,8 +160,11 @@ func (r *Renderer) NewScope(req *http.Request) (*RenderScope, error) {
 	}
 
 	return &RenderScope{
-		renderer: r,
-		req:      parsedReq,
+		renderer:     r,
+		flash:        nil,
+		req:          parsedReq,
+		flashChanged: false,
+		rendered:     false,
 	}, nil
 }
 
@@ -227,6 +231,7 @@ func (r *Renderer) render(
 		Component:           componentName,
 		Version:             r.version,
 		Props:               rawProps,
+		Flash:               renderCtx.Flash,
 		SharedProps:         renderCtx.SharedProps,
 		PreserveBigIntegers: preserveBigIntegers,
 		PreserveFragment:    renderCtx.PreserveFragment,
@@ -241,6 +246,10 @@ func (r *Renderer) render(
 
 	if page.PreserveBigIntegers {
 		if err := encodeBigIntegers(page.Props, r.jsonMarshalOpts); err != nil {
+			return Response{}, err
+		}
+
+		if err := encodeBigIntegers(page.Flash, r.jsonMarshalOpts); err != nil {
 			return Response{}, err
 		}
 	}
@@ -378,8 +387,11 @@ func (r *Renderer) makePageScript(page *Page) (template.HTML, error) {
 // It is primarily created via Renderer.NewScope and is bound to a single
 // incoming request.
 type RenderScope struct {
-	renderer *Renderer
-	req      Request
+	renderer     *Renderer
+	flash        map[string]any
+	req          Request
+	flashChanged bool
+	rendered     bool
 }
 
 // Request returns a copy of the request to which this rendering scope is bound.
@@ -395,7 +407,19 @@ func (s *RenderScope) Render(
 	name string,
 	renderCtx RenderContext,
 ) (Response, error) {
-	return s.renderer.render(ctx, s.req, name, renderCtx)
+	if len(s.flash) > 0 || len(renderCtx.Flash) > 0 {
+		flash := make(map[string]any, len(s.flash)+len(renderCtx.Flash))
+		maps.Copy(flash, s.flash)
+		maps.Copy(flash, renderCtx.Flash)
+		renderCtx.Flash = flash
+	}
+
+	resp, err := s.renderer.render(ctx, s.req, name, renderCtx)
+	if err == nil {
+		s.rendered = true
+	}
+
+	return resp, err
 }
 
 func makeValidationErrors(
