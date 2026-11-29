@@ -8,6 +8,7 @@ type Page struct {
 	DeferredProps    map[string][]string   `json:"deferredProps,omitempty"`
 	ScrollProps      map[string]ScrollProp `json:"scrollProps,omitempty"`
 	OnceProps        map[string]OnceProp   `json:"onceProps,omitempty"`
+	LiveProps        map[string]LiveProp   `json:"liveProps,omitempty"`
 	Component        string                `json:"component"`
 	URL              string                `json:"url"`
 	Version          string                `json:"version"`
@@ -37,4 +38,19 @@ type ScrollProp struct {
 type OnceProp struct {
 	ExpiresAt *int64 `json:"expiresAt,omitempty"`
 	Prop      string `json:"prop"`
+}
+
+type LiveProp struct {
+	Throttle  *int64         `json:"throttle,omitempty"`
+	Listeners []LiveListener `json:"listeners"`
+}
+
+type LiveListener struct {
+	Channel LiveChannel `json:"channel"`
+	Events  []string    `json:"events"`
+}
+
+type LiveChannel struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
 }

@@ -173,7 +173,13 @@ func nestProps(props map[string]any) map[string]any {
 		}
 	}
 
+	if len(dotted) == 0 {
+		return props
+	}
+
 	slices.Sort(dotted)
+
+	props = maps.Clone(props)
 
 	for _, key := range dotted {
 		value := props[key]
