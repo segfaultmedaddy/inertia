@@ -23,6 +23,11 @@ func NewRenderContext(opts ...RenderContextOption) RenderContext {
 	return ctx
 }
 
+// WithStatus sets the HTTP status for a rendered page, including error pages.
+func WithStatus(status int) RenderContextOption {
+	return func(ctx *RenderContext) { ctx.Status = status }
+}
+
 // WithClearHistory instructs the client to clear its history stack when rendering this page.
 func WithClearHistory() RenderContextOption {
 	return func(opt *RenderContext) { opt.ClearHistory = true }
