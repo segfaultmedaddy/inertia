@@ -18,6 +18,9 @@ var (
 
 // ResponseOptions configures Inertia client-side behavior for a response.
 type ResponseOptions struct {
+	// Flash adds one-time data to this page's response.
+	Flash map[string]any
+
 	// Status is the HTTP status of the page. The default is 200 OK.
 	Status int
 
