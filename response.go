@@ -31,7 +31,6 @@ type responseWriter struct {
 	statusCode int
 	size       int
 	flushed    bool
-	dirty      bool
 }
 
 func newResponseWriter(w http.ResponseWriter) *responseWriter {
@@ -42,7 +41,6 @@ func newResponseWriter(w http.ResponseWriter) *responseWriter {
 		statusCode:     http.StatusOK,
 		size:           0,
 		flushed:        false,
-		dirty:          false,
 
 		//nolint:forcetypeassert
 		buf: bufPool.Get().(*bytes.Buffer),
@@ -50,13 +48,10 @@ func newResponseWriter(w http.ResponseWriter) *responseWriter {
 }
 
 func (w *responseWriter) WriteHeader(code int) {
-	w.dirty = true
 	w.statusCode = code
 }
 
 func (w *responseWriter) Write(b []byte) (int, error) {
-	w.dirty = true
-
 	n, err := w.buf.Write(b)
 	w.size += n
 
@@ -69,11 +64,7 @@ func (w *responseWriter) Write(b []byte) (int, error) {
 }
 
 func (w *responseWriter) Empty() bool {
-	if w.dirty {
-		return false
-	}
-
-	return w.size == 0
+	return w.statusCode == http.StatusOK && w.size == 0
 }
 
 func (w *responseWriter) Unwrap() http.ResponseWriter {
@@ -138,12 +129,8 @@ func Location(w http.ResponseWriter, r *http.Request, url string) {
 	debug.Assert(url != "", "url must be non-empty")
 
 	if r.Header.Get(inertiaheader.HeaderXInertia) == inertiaheader.HeaderValueTrue {
-		h := w.Header()
-
-		h.Del(inertiaheader.HeaderVary)
-		h.Del(inertiaheader.HeaderXInertia)
-		h.Set(inertiaheader.HeaderXInertiaLocation, url)
-		w.WriteHeader(http.StatusConflict)
+		w.Header().Del(inertiaheader.HeaderVary)
+		writeInertiaRedirect(w, inertiaheader.HeaderXInertiaLocation, url)
 
 		return
 	}
@@ -166,15 +153,23 @@ func Redirect(w http.ResponseWriter, r *http.Request, url string, preserveFragme
 			url = url + "#" + r.URL.Fragment
 		}
 
-		h := w.Header()
+		if r.Header.Get(inertiaheader.HeaderPurpose) == "prefetch" {
+			inertiaredirect.Redirect(w, r, url)
+			return
+		}
 
-		h.Del(inertiaheader.HeaderVary)
-		h.Del(inertiaheader.HeaderXInertia)
-		h.Set(inertiaheader.HeaderXInertiaRedirect, url)
-		w.WriteHeader(http.StatusConflict)
+		w.Header().Del(inertiaheader.HeaderVary)
+		writeInertiaRedirect(w, inertiaheader.HeaderXInertiaRedirect, url)
 
 		return
 	}
 
 	inertiaredirect.Redirect(w, r, url)
+}
+
+func writeInertiaRedirect(w http.ResponseWriter, header, url string) {
+	h := w.Header()
+	h.Del(inertiaheader.HeaderXInertia)
+	h.Set(header, url)
+	w.WriteHeader(http.StatusConflict)
 }

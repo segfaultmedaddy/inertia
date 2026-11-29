@@ -156,7 +156,7 @@ func TestMiddleware(t *testing.T) {
 		assert.Equal(t, http.StatusConflict, w.Code)
 	})
 
-	t.Run("empty response triggers handler", func(t *testing.T) {
+	t.Run("it should redirect back when an Inertia handler produces an empty response", func(t *testing.T) {
 		t.Parallel()
 
 		// arrange
@@ -168,13 +168,15 @@ func TestMiddleware(t *testing.T) {
 			Inertia: true,
 			Version: "",
 		})
+		r.Header.Set("Referer", "/previous")
 
 		// act
 		middleware := newMiddleware(handler, New(tpl, &Config{Version: ""}))
 		middleware.ServeHTTP(w, r)
 
 		// assert
-		assert.Equal(t, http.StatusNoContent, w.Code)
+		assert.Equal(t, http.StatusFound, w.Code)
+		assert.Equal(t, "/previous", w.Header().Get("Location"))
 	})
 
 	t.Run("empty response triggers custom handler", func(t *testing.T) {
