@@ -23,17 +23,17 @@ func TestSsrRender(t *testing.T) {
 		Props:     map[string]any{"foo": "bar"},
 	}
 
-	t.Run("successfully renders page", func(t *testing.T) {
+	t.Run("it should render the page when the SSR server returns head elements", func(t *testing.T) {
 		t.Parallel()
 
 		// arrange
 		expected := &SSRTemplateData{
-			Head: "<head>Test</head>",
+			Head: "<title>Test</title>\n<meta name=\"test\">",
 			Body: "<body>Content</body>",
 		}
 
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			assert.Equal(t, http.MethodGet, r.Method)
+			assert.Equal(t, http.MethodPost, r.Method)
 			assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
 
 			body := r.Body
@@ -49,7 +49,10 @@ func TestSsrRender(t *testing.T) {
 			assert.Equal(t, page.Props["foo"], requestPage.Props["foo"])
 
 			w.Header().Set("Content-Type", "application/json")
-			assert.NoError(t, json.NewEncoder(w).Encode(expected))
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+				"head": []string{"<title>Test</title>", `<meta name="test">`},
+				"body": expected.Body,
+			}))
 		}))
 		defer server.Close()
 
