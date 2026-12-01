@@ -18,6 +18,9 @@ var (
 
 // ResponseOptions configures Inertia client-side behavior for a response.
 type ResponseOptions struct {
+	// Status is the HTTP status of the page. The default is 200 OK.
+	Status int
+
 	// ClearHistory instructs the client to clear its navigation history stack
 	// when processing this response.
 	ClearHistory bool

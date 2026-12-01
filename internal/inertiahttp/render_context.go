@@ -20,6 +20,9 @@ type RenderContext struct {
 	// ValidationErrorer contains validation errors to be sent to the client.
 	ValidationErrorer []inertiaprop.ValidationErrorer
 
+	// Status is the HTTP status of the page. The default is 200 OK.
+	Status int
+
 	// EncryptHistory instructs the client to encrypt the history state for this page.
 	EncryptHistory bool
 
