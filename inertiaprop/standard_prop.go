@@ -87,6 +87,9 @@ func NewLazy(key string, valFn inertiaprop.Lazy, opts ...Option) *Prop {
 
 func (p *Prop) Key() string { return p.key }
 
+// IsLazy reports whether the entire value is resolved by a callback.
+func (p *Prop) IsLazy() bool { return p.valFn != nil }
+
 func (p *Prop) Value(ctx context.Context) (any, error) {
 	if p.valFn != nil {
 		debug.Assert(p.valFn != nil, "p.valFn must not be nil")
