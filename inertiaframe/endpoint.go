@@ -6,8 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
-	"strings"
+	"slices"
 	"time"
 
 	"github.com/go-json-experiment/json"
@@ -397,30 +396,13 @@ func (h *handler[M]) handlePrecognition(
 	if verr != nil {
 		errorsMap := make(map[string][]string, verr.Len())
 
-		patterns := make([]*regexp.Regexp, 0, len(req.PrecognitionProps))
-		for _, field := range req.PrecognitionProps {
-			expr := strings.ReplaceAll(regexp.QuoteMeta(field), `\*`, `[^.]+`)
-
-			pattern, err := regexp.Compile(`^` + expr + `$`)
-			if err != nil {
-				return fmt.Errorf("inertiaframe: invalid precognition field %q: %w", field, err)
-			}
-
-			patterns = append(patterns, pattern)
-		}
-
 		for _, err := range verr.ValidationErrors() {
 			field := err.Field()
-			if len(patterns) == 0 {
+			if len(req.PrecognitionProps) == 0 ||
+				slices.ContainsFunc(req.PrecognitionProps, func(pattern string) bool {
+					return matchesPrecognitionField(field, pattern)
+				}) {
 				errorsMap[field] = append(errorsMap[field], err.Error())
-				continue
-			}
-
-			for _, pattern := range patterns {
-				if pattern.MatchString(field) {
-					errorsMap[field] = append(errorsMap[field], err.Error())
-					break
-				}
 			}
 		}
 
