@@ -31,6 +31,7 @@ func (precognitionEndpoint) Execute(
 func TestHandler_PrecognitionFields(t *testing.T) {
 	t.Parallel()
 
+	// Field-selection cases follow laravel/framework tests/Integration/Routing/PrecognitionTest.php.
 	tests := []struct {
 		name     string
 		wantJSON string
@@ -43,16 +44,37 @@ func TestHandler_PrecognitionFields(t *testing.T) {
 			wantJSON: `{"errors":{"name":["required"],"email":["required"]}}`,
 		},
 		{
-			name:     "it should match only the literal field when a pattern has no wildcard",
-			patterns: []string{"user.+[name]"},
-			fields:   []string{"user.+[name]", "user.+[name].first", "user.name"},
-			wantJSON: `{"errors":{"user.+[name]":["required"]}}`,
+			name:     "it should match only the selected fields when several exact paths are specified",
+			patterns: []string{"users.1.email", "user.+[name]"},
+			fields: []string{
+				"users.0.email", "users.1.email", "users.1.name",
+				"user.+[name]", "user.+[name].first", "user.name",
+			},
+			wantJSON: `{"errors":{"users.1.email":["required"],"user.+[name]":["required"]}}`,
 		},
 		{
 			name:     "it should match one nonempty segment when a wildcard stands alone",
-			patterns: []string{"users.*.email"},
-			fields:   []string{"users.0.email", "users..email", "users.0.extra.email", "users.0.name"},
-			wantJSON: `{"errors":{"users.0.email":["required"]}}`,
+			patterns: []string{"nested_array.*.name"},
+			fields: []string{
+				"nested_array.0.name", "nested_array..name",
+				"nested_array.0.extra.name", "nested_array.0.email",
+			},
+			wantJSON: `{"errors":{"nested_array.0.name":["required"]}}`,
+		},
+		{
+			name:     "it should return only the direct children of selected roots when patterns end in wildcards",
+			patterns: []string{"raw_array.*", "profile.*"},
+			fields: []string{
+				"raw_array", "raw_array.0", "profile.username", "profile.email",
+				"profile.contact.email", "email", "name",
+			},
+			wantJSON: `{"errors":{"raw_array.0":["required"],"profile.username":["required"],"profile.email":["required"]}}`,
+		},
+		{
+			name:     "it should match nested fields when each nested segment has a wildcard",
+			patterns: []string{"users", "users.*.*"},
+			fields:   []string{"users.0.name", "users.0.email", "users.0.profile.email", "email"},
+			wantJSON: `{"errors":{"users.0.name":["required"],"users.0.email":["required"]}}`,
 		},
 		{
 			name:     "it should preserve the surrounding literals when a wildcard is inside a segment",
@@ -76,9 +98,9 @@ func TestHandler_PrecognitionFields(t *testing.T) {
 			wantJSON: `{"errors":{"users.0.email":["required"],"name":["required"]}}`,
 		},
 		{
-			name:     "it should return no content when no selected field has an error",
-			patterns: []string{"users.*.email"},
-			fields:   []string{"users..email", "users.0.extra.email", "users.0.name"},
+			name:     "it should return no content when a wildcard would need to cross segments to match",
+			patterns: []string{"users.*"},
+			fields:   []string{"users.0.name", "users.0.email"},
 		},
 	}
 
