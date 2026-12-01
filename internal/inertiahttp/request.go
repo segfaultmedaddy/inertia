@@ -38,7 +38,7 @@ type Request struct {
 // ParseRequest parses Inertia.js protocol headers from r and returns
 // a Request describing the client's intent.
 //
-// For non-Inertia requests only URL and IsInertia are populated.
+// Non-Inertia requests can also carry Precognition headers.
 func ParseRequest(r *http.Request) (Request, error) {
 	debug.Assert(r != nil, "Request must not be nil")
 
@@ -48,11 +48,9 @@ func ParseRequest(r *http.Request) (Request, error) {
 		IsInertia: r.Header.Get(inertiaheader.HeaderXInertia) == inertiaheader.HeaderValueTrue,
 	}
 
-	if !req.IsInertia {
-		return req, nil
+	if req.IsInertia {
+		req.Version = r.Header.Get(inertiaheader.HeaderXInertiaVersion)
 	}
-
-	req.Version = r.Header.Get(inertiaheader.HeaderXInertiaVersion)
 
 	precognition := r.Header.Get(inertiaheader.HeaderPrecognition) == inertiaheader.HeaderValueTrue
 	if precognition {
@@ -64,6 +62,10 @@ func ParseRequest(r *http.Request) (Request, error) {
 		// If it is a precognition request then we can get the only necessary information
 		// needed for the inertia.Middleware to handle request + precognition request
 		// itself, since the main execution won't happen anyway.
+		return req, nil
+	}
+
+	if !req.IsInertia {
 		return req, nil
 	}
 

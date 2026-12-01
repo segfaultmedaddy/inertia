@@ -2,7 +2,6 @@ package inertia
 
 import (
 	"bytes"
-	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -118,17 +117,7 @@ func Render(w http.ResponseWriter, r *http.Request, componentName string, rCtx R
 		return err //nolint:wrapcheck
 	}
 
-	for key, value := range resp.Headers {
-		w.Header().Set(key, value)
-	}
-
-	w.WriteHeader(http.StatusOK)
-
-	if _, err := w.Write(resp.Body); err != nil {
-		return fmt.Errorf("inertia: failed to write response: %w", err)
-	}
-
-	return nil
+	return resp.Write(w, http.StatusOK) //nolint:wrapcheck
 }
 
 // MustRender is like Render, but panics if an error occurs.
