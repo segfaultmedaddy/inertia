@@ -1,6 +1,8 @@
 package inertia
 
 import (
+	"maps"
+
 	"go.segfaultmedaddy.com/inertia/internal/inertiahttp"
 	"go.segfaultmedaddy.com/inertia/internal/inertiaprop"
 )
@@ -31,6 +33,17 @@ func WithStatus(status int) RenderContextOption {
 // WithPreserveBigIntegers overrides the renderer's BigInt encoding for this page.
 func WithPreserveBigIntegers(preserve bool) RenderContextOption {
 	return func(ctx *RenderContext) { ctx.PreserveBigIntegers = &preserve }
+}
+
+// WithFlash adds one-time data to this page's response.
+func WithFlash(data map[string]any) RenderContextOption {
+	return func(ctx *RenderContext) {
+		if ctx.Flash == nil {
+			ctx.Flash = make(map[string]any, len(data))
+		}
+
+		maps.Copy(ctx.Flash, data)
+	}
 }
 
 // WithClearHistory instructs the client to clear its history stack when rendering this page.

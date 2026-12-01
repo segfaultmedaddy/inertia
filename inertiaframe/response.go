@@ -21,6 +21,9 @@ type ResponseOptions struct {
 	// PreserveBigIntegers overrides the renderer's BigInt encoding for this page.
 	PreserveBigIntegers *bool
 
+	// Flash adds one-time data to this page's response.
+	Flash map[string]any
+
 	// Status is the HTTP status of the page. The default is 200 OK.
 	Status int
 

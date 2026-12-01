@@ -323,6 +323,7 @@ func (h *handler[M]) render(
 
 		renderCtx.Status = opts.Status
 		renderCtx.PreserveBigIntegers = opts.PreserveBigIntegers
+		renderCtx.Flash = opts.Flash
 		renderCtx.ClearHistory = opts.ClearHistory
 		renderCtx.EncryptHistory = opts.EncryptHistory
 
