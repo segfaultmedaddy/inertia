@@ -4,23 +4,24 @@ package inertiaprotocol
 //
 // It is rendered by the Render function.
 type Page struct {
-	Props            map[string]any        `json:"props"`
-	DeferredProps    map[string][]string   `json:"deferredProps,omitempty"`
-	ScrollProps      map[string]ScrollProp `json:"scrollProps,omitempty"`
-	OnceProps        map[string]OnceProp   `json:"onceProps,omitempty"`
-	LiveProps        map[string]LiveProp   `json:"liveProps,omitempty"`
-	Component        string                `json:"component"`
-	URL              string                `json:"url"`
-	Version          string                `json:"version"`
-	MergeProps       []string              `json:"mergeProps,omitempty"`
-	PrependProps     []string              `json:"prependProps,omitempty"`
-	DeepMergeProps   []string              `json:"deepMergeProps,omitempty"`
-	MatchPropsOn     []string              `json:"matchPropsOn,omitempty"`
-	SharedProps      []string              `json:"sharedProps,omitempty"`
-	RescuedProps     []string              `json:"rescuedProps,omitempty"`
-	PreserveFragment bool                  `json:"preserveFragment,omitempty"`
-	EncryptHistory   bool                  `json:"encryptHistory,omitempty"`
-	ClearHistory     bool                  `json:"clearHistory,omitempty"`
+	Props               map[string]any        `json:"props"`
+	DeferredProps       map[string][]string   `json:"deferredProps,omitempty"`
+	ScrollProps         map[string]ScrollProp `json:"scrollProps,omitempty"`
+	OnceProps           map[string]OnceProp   `json:"onceProps,omitempty"`
+	LiveProps           map[string]LiveProp   `json:"liveProps,omitempty"`
+	Component           string                `json:"component"`
+	URL                 string                `json:"url"`
+	Version             string                `json:"version"`
+	MergeProps          []string              `json:"mergeProps,omitempty"`
+	PrependProps        []string              `json:"prependProps,omitempty"`
+	DeepMergeProps      []string              `json:"deepMergeProps,omitempty"`
+	MatchPropsOn        []string              `json:"matchPropsOn,omitempty"`
+	SharedProps         []string              `json:"sharedProps,omitempty"`
+	RescuedProps        []string              `json:"rescuedProps,omitempty"`
+	PreserveBigIntegers bool                  `json:"preserveBigIntegers,omitempty"`
+	PreserveFragment    bool                  `json:"preserveFragment,omitempty"`
+	EncryptHistory      bool                  `json:"encryptHistory,omitempty"`
+	ClearHistory        bool                  `json:"clearHistory,omitempty"`
 }
 
 type ScrollProp struct {

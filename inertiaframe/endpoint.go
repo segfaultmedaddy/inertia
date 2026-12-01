@@ -322,6 +322,7 @@ func (h *handler[M]) render(
 		opts := optioner.Options()
 
 		renderCtx.Status = opts.Status
+		renderCtx.PreserveBigIntegers = opts.PreserveBigIntegers
 		renderCtx.ClearHistory = opts.ClearHistory
 		renderCtx.EncryptHistory = opts.EncryptHistory
 

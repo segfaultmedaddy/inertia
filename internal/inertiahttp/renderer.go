@@ -60,6 +60,9 @@ type Config struct {
 	// AllValidationErrors sends all messages for each field as an array.
 	// By default, only the first message is sent as a string.
 	AllValidationErrors bool
+
+	// PreserveBigIntegers preserves unsafe JavaScript integers as native BigInts.
+	PreserveBigIntegers bool
 }
 
 func (c *Config) defaults() {
@@ -88,6 +91,7 @@ type Renderer struct {
 	jsonMarshalOpts     []json.Options
 	rootViewAttrs       []pair[[]byte, []byte]
 	allValidationErrors bool
+	preserveBigIntegers bool
 }
 
 // New creates a Renderer with the provided HTML template and configuration.
@@ -116,6 +120,7 @@ func New(t *template.Template, config *Config) *Renderer {
 		rootViewID:          config.RootViewID,
 		rootViewAttrs:       attrs,
 		allValidationErrors: config.AllValidationErrors,
+		preserveBigIntegers: config.PreserveBigIntegers,
 		telemetry:           config.Telemetry,
 		protocol: inertiaprotocol.New(
 			pond.NewResultPool[inertiaprotocol.Result](config.Concurrency),
@@ -205,6 +210,11 @@ func (r *Renderer) render(
 		r.allValidationErrors,
 	))
 
+	preserveBigIntegers := r.preserveBigIntegers
+	if renderCtx.PreserveBigIntegers != nil {
+		preserveBigIntegers = *renderCtx.PreserveBigIntegers
+	}
+
 	page, err := r.protocol.Render(ctx, inertiaprotocol.Request{
 		URL:               req.URL,
 		PartialComponent:  req.PartialComponent,
@@ -214,19 +224,26 @@ func (r *Renderer) render(
 		ResetProps:        req.ResetProps,
 		ExceptOnceProps:   req.ExceptOnceProps,
 	}, inertiaprotocol.Context{
-		Component:        componentName,
-		Version:          r.version,
-		Props:            rawProps,
-		SharedProps:      renderCtx.SharedProps,
-		PreserveFragment: renderCtx.PreserveFragment,
-		ClearHistory:     renderCtx.ClearHistory,
-		EncryptHistory:   renderCtx.EncryptHistory,
+		Component:           componentName,
+		Version:             r.version,
+		Props:               rawProps,
+		SharedProps:         renderCtx.SharedProps,
+		PreserveBigIntegers: preserveBigIntegers,
+		PreserveFragment:    renderCtx.PreserveFragment,
+		ClearHistory:        renderCtx.ClearHistory,
+		EncryptHistory:      renderCtx.EncryptHistory,
 	})
 	if err != nil {
 		return Response{}, fmt.Errorf("inertia: an error occurred while rendering page: %w", err)
 	}
 
 	debug.Assert(page != nil, "rendered page must not be nil")
+
+	if page.PreserveBigIntegers {
+		if err := encodeBigIntegers(page.Props, r.jsonMarshalOpts); err != nil {
+			return Response{}, err
+		}
+	}
 
 	if req.IsInertia {
 		d("Received inertia request, sending JSON response: %s", req.URL)

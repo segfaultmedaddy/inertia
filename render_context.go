@@ -28,6 +28,11 @@ func WithStatus(status int) RenderContextOption {
 	return func(ctx *RenderContext) { ctx.Status = status }
 }
 
+// WithPreserveBigIntegers overrides the renderer's BigInt encoding for this page.
+func WithPreserveBigIntegers(preserve bool) RenderContextOption {
+	return func(ctx *RenderContext) { ctx.PreserveBigIntegers = &preserve }
+}
+
 // WithClearHistory instructs the client to clear its history stack when rendering this page.
 func WithClearHistory() RenderContextOption {
 	return func(opt *RenderContext) { opt.ClearHistory = true }

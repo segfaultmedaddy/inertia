@@ -34,13 +34,14 @@ type Request struct {
 // The difference between a Context and a Request is that a Context
 // is populated by the server and a Request is populated by the client.
 type Context struct {
-	Component        string
-	Version          string
-	Props            []inertiaprop.Prop
-	SharedProps      []inertiaprop.Prop
-	PreserveFragment bool
-	ClearHistory     bool
-	EncryptHistory   bool
+	Component           string
+	Version             string
+	Props               []inertiaprop.Prop
+	SharedProps         []inertiaprop.Prop
+	PreserveBigIntegers bool
+	PreserveFragment    bool
+	ClearHistory        bool
+	EncryptHistory      bool
 }
 
 // Renderer renders an Inertia page from a request and a server-side context.
@@ -130,23 +131,24 @@ func (r *Renderer) Render(
 	}
 
 	return &Page{
-		Component:        renderCtx.Component,
-		Props:            nestProps(props),
-		DeferredProps:    makeDeferredProps(req, renderCtx.Component, declared),
-		ScrollProps:      makeScrollProps(scrollProps, req.ResetProps, props),
-		OnceProps:        makeOnceProps(metadata),
-		LiveProps:        makeLiveProps(declared, props, partial, filter),
-		MergeProps:       mergeProps.append,
-		PrependProps:     mergeProps.prepend,
-		DeepMergeProps:   mergeProps.deepMerge,
-		MatchPropsOn:     mergeProps.matchOn,
-		SharedProps:      sharedPropKeys(renderCtx.SharedProps),
-		RescuedProps:     rescuedProps,
-		URL:              req.URL,
-		Version:          renderCtx.Version,
-		PreserveFragment: renderCtx.PreserveFragment,
-		ClearHistory:     renderCtx.ClearHistory,
-		EncryptHistory:   renderCtx.EncryptHistory,
+		Component:           renderCtx.Component,
+		Props:               nestProps(props),
+		DeferredProps:       makeDeferredProps(req, renderCtx.Component, declared),
+		ScrollProps:         makeScrollProps(scrollProps, req.ResetProps, props),
+		OnceProps:           makeOnceProps(metadata),
+		LiveProps:           makeLiveProps(declared, props, partial, filter),
+		MergeProps:          mergeProps.append,
+		PrependProps:        mergeProps.prepend,
+		DeepMergeProps:      mergeProps.deepMerge,
+		MatchPropsOn:        mergeProps.matchOn,
+		SharedProps:         sharedPropKeys(renderCtx.SharedProps),
+		RescuedProps:        rescuedProps,
+		URL:                 req.URL,
+		Version:             renderCtx.Version,
+		PreserveFragment:    renderCtx.PreserveFragment,
+		PreserveBigIntegers: renderCtx.PreserveBigIntegers,
+		ClearHistory:        renderCtx.ClearHistory,
+		EncryptHistory:      renderCtx.EncryptHistory,
 	}, nil
 }
 
