@@ -229,8 +229,14 @@ func (r *Renderer) resolvePartialComponentRequest(
 	props []inertiaprop.Prop,
 	filter partialFilter,
 ) (map[string]any, []string, error) {
-	m := make(map[string]any, len(props))
-	concurrentProps := make([]inertiaprop.Prop, 0, len(props))
+	capacity := len(props)
+	if len(filter.only) > 0 {
+		capacity = min(capacity, len(filter.only)+1)
+	}
+
+	m := make(map[string]any, capacity)
+
+	var concurrentProps []inertiaprop.Prop
 
 	// rescuedProps are deferred props that were failed to resolve,
 	// and marked for being rescued (i.e., not terminating the request),
