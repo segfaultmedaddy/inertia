@@ -377,7 +377,7 @@ func (h *handler[M]) render(
 
 	scope := inertiahttp.RenderScopeFromRequest(r)
 
-	resp, err := scope.Render(r.Context(), componentName, renderCtx)
+	resp, err := inertiahttp.RenderPage(r.Context(), scope, componentName, renderCtx)
 	if err != nil {
 		return fmt.Errorf("inertiaframe: failed to render: %w", err)
 	}

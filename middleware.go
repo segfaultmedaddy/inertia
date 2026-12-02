@@ -199,7 +199,7 @@ func NewMiddleware(renderer *Renderer, opts ...func(*MiddlewareConfig)) func(htt
 
 			if store != nil {
 				status := rww.statusCode
-				pageSent := rww.size > 0 && h.Get("Location") == "" &&
+				pageSent := rww.size() > 0 && h.Get("Location") == "" &&
 					h.Get(inertiaheader.HeaderXInertiaLocation) == "" &&
 					h.Get(inertiaheader.HeaderXInertiaRedirect) == "" &&
 					(status < 300 || status >= 400)
@@ -267,7 +267,6 @@ func handleInertiaRedirect(
 	header.Del("Location")
 	header.Del("Content-Length")
 	header.Del(inertiaheader.HeaderContentType)
-	w.buf.Reset()
-	w.size = 0
+	w.resetBody()
 	writeInertiaRedirect(w, inertiaheader.HeaderXInertiaRedirect, location)
 }

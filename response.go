@@ -28,8 +28,8 @@ type responseWriter struct {
 	http.ResponseWriter
 
 	buf        *bytes.Buffer
+	body       []byte
 	statusCode int
-	size       int
 	flushed    bool
 }
 
@@ -38,12 +38,10 @@ func newResponseWriter(w http.ResponseWriter) *responseWriter {
 
 	return &responseWriter{
 		ResponseWriter: w,
+		buf:            nil,
+		body:           nil,
 		statusCode:     http.StatusOK,
-		size:           0,
 		flushed:        false,
-
-		//nolint:forcetypeassert
-		buf: bufPool.Get().(*bytes.Buffer),
 	}
 }
 
@@ -52,23 +50,49 @@ func (w *responseWriter) WriteHeader(code int) {
 }
 
 func (w *responseWriter) Write(b []byte) (int, error) {
-	n, err := w.buf.Write(b)
-	w.size += n
-
-	if err != nil {
-		//nolint:wrapcheck
-		return n, err
+	if w.buf == nil {
+		w.buf = bufPool.Get().(*bytes.Buffer) //nolint:forcetypeassert
+		if w.body != nil {
+			_, _ = w.buf.Write(w.body)
+			w.body = nil
+		}
 	}
 
-	return n, nil
+	return w.buf.Write(b) //nolint:wrapcheck
+}
+
+// WriteInertiaBody takes ownership of a freshly rendered body.
+func (w *responseWriter) WriteInertiaBody(body []byte) (int, error) {
+	if w.body != nil || w.buf != nil {
+		return w.Write(body)
+	}
+
+	w.body = body
+
+	return len(body), nil
 }
 
 func (w *responseWriter) Empty() bool {
-	return w.statusCode == http.StatusOK && w.size == 0
+	return w.statusCode == http.StatusOK && w.size() == 0
 }
 
 func (w *responseWriter) Unwrap() http.ResponseWriter {
 	return w.ResponseWriter
+}
+
+func (w *responseWriter) size() int {
+	if w.buf == nil {
+		return len(w.body)
+	}
+
+	return w.buf.Len()
+}
+
+func (w *responseWriter) resetBody() {
+	w.body = nil
+	if w.buf != nil {
+		w.buf.Reset()
+	}
 }
 
 // flush writes the buffered response to the underlying http.ResponseWriter.
@@ -79,15 +103,25 @@ func (w *responseWriter) flush() {
 
 	w.flushed = true
 
-	d("flush status=%d bytes=%d", w.statusCode, w.size)
+	d("flush status=%d bytes=%d", w.statusCode, w.size())
 
 	w.ResponseWriter.WriteHeader(w.statusCode)
-	_, _ = w.ResponseWriter.Write(w.buf.Bytes())
+
+	body := w.body
+	if w.buf != nil {
+		body = w.buf.Bytes()
+	}
+
+	_, _ = w.ResponseWriter.Write(body)
 }
 
 func (w *responseWriter) release() {
-	w.buf.Reset()
-	bufPool.Put(w.buf)
+	w.resetBody()
+
+	if w.buf != nil && w.buf.Cap() <= inertiahttp.MaxPooledBufferSize {
+		bufPool.Put(w.buf)
+	}
+
 	w.buf = nil
 }
 
@@ -103,7 +137,7 @@ func Render(w http.ResponseWriter, r *http.Request, componentName string, rCtx R
 
 	scope := inertiahttp.RenderScopeFromRequest(r)
 
-	resp, err := scope.Render(r.Context(), componentName, rCtx)
+	resp, err := inertiahttp.RenderPage(r.Context(), scope, componentName, rCtx)
 	if err != nil {
 		return err //nolint:wrapcheck
 	}
