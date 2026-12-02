@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/go-json-experiment/json"
 	"github.com/go-json-experiment/json/jsontext"
@@ -34,39 +33,56 @@ func encodeBigIntegers(values map[string]any, opts []json.Options) error {
 func markBigIntegers(data []byte) ([]byte, error) {
 	decoder := jsontext.NewDecoder(bytes.NewReader(data))
 
-	var output bytes.Buffer
-
-	encoder := jsontext.NewEncoder(&output)
+	var (
+		output []byte
+		copied int
+	)
 
 	for {
+		start := int(decoder.InputOffset())
+
 		token, err := decoder.ReadToken()
 		if errors.Is(err, io.EOF) {
-			return bytes.TrimSuffix(output.Bytes(), []byte("\n")), nil
+			if output == nil {
+				return data, nil
+			}
+
+			return append(output, data[copied:]...), nil
 		}
 
 		if err != nil {
 			return nil, fmt.Errorf("read JSON token: %w", err)
 		}
 
-		if token.Kind() == jsontext.KindNumber && isUnsafeInteger(token.String()) {
-			err = json.MarshalEncode(encoder, map[string]string{"$bigint": token.String()})
-		} else {
-			err = encoder.WriteToken(token)
+		if token.Kind() != jsontext.KindNumber {
+			continue
 		}
 
-		if err != nil {
-			return nil, fmt.Errorf("write JSON token: %w", err)
+		end := int(decoder.InputOffset())
+
+		number := bytes.TrimLeft(data[start:end], " \r\n\t,:")
+		if !isUnsafeInteger(number) {
+			continue
 		}
+
+		if output == nil {
+			output = make([]byte, 0, len(data)+len(data)/2)
+		}
+
+		// The decoder has already validated the number, so its digits can be
+		// copied into the marker without JSON string escaping.
+		output = append(output, data[copied:end-len(number)]...)
+		output = append(output, `{"$bigint":"`...)
+		output = append(output, number...)
+		output = append(output, `"}`...)
+		copied = end
 	}
 }
 
-func isUnsafeInteger(number string) bool {
-	if strings.ContainsAny(number, ".eE") {
-		return false
-	}
+func isUnsafeInteger(number []byte) bool {
+	digits := bytes.TrimPrefix(number, []byte("-"))
 
-	digits := strings.TrimPrefix(number, "-")
-
-	return len(digits) > len(maxSafeInteger) ||
-		(len(digits) == len(maxSafeInteger) && digits > maxSafeInteger)
+	return (len(digits) > len(maxSafeInteger) ||
+		(len(digits) == len(maxSafeInteger) && bytes.Compare(digits, []byte(maxSafeInteger)) > 0)) &&
+		!bytes.ContainsAny(number, ".eE")
 }

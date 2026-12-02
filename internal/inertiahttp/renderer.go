@@ -15,6 +15,7 @@ import (
 
 	"github.com/alitto/pond/v2"
 	"github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
 	"go.inout.gg/foundations/debug"
 	"go.inout.gg/foundations/must"
 	"go.opentelemetry.io/otel/attribute"
@@ -23,7 +24,6 @@ import (
 
 	"go.segfaultmedaddy.com/inertia/inertiaalways"
 	"go.segfaultmedaddy.com/inertia/inertiaotel"
-	"go.segfaultmedaddy.com/inertia/internal/inertiaheader"
 	"go.segfaultmedaddy.com/inertia/internal/inertiaprop"
 	"go.segfaultmedaddy.com/inertia/internal/inertiaprotocol"
 	"go.segfaultmedaddy.com/inertia/internal/inertiassr"
@@ -33,6 +33,9 @@ const (
 	// DefaultRootViewID is the default root HTML element ID to which
 	// the Inertia.js app is mounted.
 	DefaultRootViewID = "app"
+
+	// MaxPooledBufferSize bounds the capacity of reusable response buffers.
+	MaxPooledBufferSize = 256 << 10
 )
 
 // DefaultConcurrency is the default maximum concurrency for the ResultPool
@@ -88,9 +91,11 @@ type Renderer struct {
 	telemetry           *inertiaotel.Config // required, defaults to inertiaotel.DefaultConfig
 	protocol            *inertiaprotocol.Renderer
 	rootViewID          string // required, defaults to DefaultRootViewID
+	rootViewMarkup      string
+	pageScriptPrefix    string
 	version             string
+	jsonHTMLOpts        json.Options
 	jsonMarshalOpts     []json.Options
-	rootViewAttrs       []pair[[]byte, []byte]
 	allValidationErrors bool
 	preserveBigIntegers bool
 }
@@ -108,18 +113,20 @@ func New(t *template.Template, config *Config) *Renderer {
 
 	config.defaults()
 
-	attrs := make([]pair[[]byte, []byte], 0, len(config.RootViewAttrs))
-	for key, value := range config.RootViewAttrs {
-		attrs = append(attrs, pair[[]byte, []byte]{[]byte(key), []byte(value)})
-	}
-
 	r := &Renderer{ //nolint:exhaustruct
-		t:                   t,
-		ssrClient:           config.SSRClient,
-		jsonMarshalOpts:     config.JSONOptions,
-		version:             config.Version,
-		rootViewID:          config.RootViewID,
-		rootViewAttrs:       attrs,
+		t:               t,
+		ssrClient:       config.SSRClient,
+		jsonMarshalOpts: config.JSONOptions,
+		jsonHTMLOpts: json.JoinOptions(
+			json.JoinOptions(config.JSONOptions...),
+			jsontext.EscapeForHTML(true),
+			jsontext.EscapeForJS(true),
+		),
+		version:        config.Version,
+		rootViewID:     config.RootViewID,
+		rootViewMarkup: makeRootViewMarkup(config.RootViewID, config.RootViewAttrs),
+		pageScriptPrefix: `<script data-page="` + strings.TrimSpace(config.RootViewID) +
+			`" type="application/json">`,
 		allValidationErrors: config.AllValidationErrors,
 		preserveBigIntegers: config.PreserveBigIntegers,
 		telemetry:           config.Telemetry,
@@ -174,7 +181,7 @@ func (r *Renderer) render(
 	req Request,
 	componentName string,
 	renderCtx RenderContext,
-) (Response, error) {
+) (RenderedPage, error) {
 	debug.Assert(r.t != nil, "Renderer template must be set")
 	debug.Assert(componentName != "", "component name must be non-empty")
 
@@ -239,7 +246,7 @@ func (r *Renderer) render(
 		EncryptHistory:      renderCtx.EncryptHistory,
 	})
 	if err != nil {
-		return Response{}, fmt.Errorf("inertia: an error occurred while rendering page: %w", err)
+		return RenderedPage{}, fmt.Errorf("inertia: an error occurred while rendering page: %w", err)
 	}
 
 	debug.Assert(page != nil, "rendered page must not be nil")
@@ -248,11 +255,11 @@ func (r *Renderer) render(
 
 	if page.PreserveBigIntegers {
 		if err := encodeBigIntegers(page.Props, r.jsonMarshalOpts); err != nil {
-			return Response{}, err
+			return RenderedPage{}, err
 		}
 
 		if err := encodeBigIntegers(page.Flash, r.jsonMarshalOpts); err != nil {
-			return Response{}, err
+			return RenderedPage{}, err
 		}
 	}
 
@@ -261,55 +268,37 @@ func (r *Renderer) render(
 
 		body, err := json.Marshal(page, r.jsonMarshalOpts...)
 		if err != nil {
-			return Response{}, fmt.Errorf("inertia: failed to encode JSON response: %w", err)
+			return RenderedPage{}, fmt.Errorf("inertia: failed to encode JSON response: %w", err)
 		}
 
 		if observer.observe != nil {
 			observer.observe(page)
 		}
 
-		return Response{
-			Headers: map[string]string{
-				inertiaheader.HeaderXInertia:    inertiaheader.HeaderValueTrue,
-				inertiaheader.HeaderContentType: inertiaheader.ContentTypeJSON,
-			},
-			Body: body,
-		}, nil
+		return RenderedPage{body: body, isInertia: true}, nil
 	}
 
 	data := TemplateData{T: renderCtx.T, InertiaHead: "", InertiaBody: ""}
 
+	markup := r.rootViewMarkup
 	if r.ssrClient != nil {
 		ssrData, err := r.ssrClient.Render(ctx, page)
-		if err != nil {
-			body, err := r.makeRootView(page)
-			if err != nil {
-				return Response{}, fmt.Errorf("inertia: failed to create an HTML container: %w", err)
-			}
-
-			data.InertiaBody = body
-		} else {
+		if err == nil {
 			data.InertiaHead = template.HTML(ssrData.Head) //nolint:gosec
-			data.InertiaBody = template.HTML(ssrData.Body) //nolint:gosec
+			markup = ssrData.Body
 
 			// Custom and older SSR clients may still return only the root element.
-			if !strings.Contains(ssrData.Body, `<script data-page=`) &&
-				!strings.Contains(ssrData.Body, `<script type="application/json" data-page=`) {
-				pageScript, err := r.makePageScript(page)
-				if err != nil {
-					return Response{}, fmt.Errorf(
-						"inertia: failed to create an HTML page script: %w",
-						err,
-					)
-				}
-
-				data.InertiaBody = pageScript + data.InertiaBody
+			if strings.Contains(markup, `<script data-page=`) ||
+				strings.Contains(markup, `<script type="application/json" data-page=`) {
+				data.InertiaBody = template.HTML(markup) //nolint:gosec
 			}
 		}
-	} else {
-		body, err := r.makeRootView(page)
+	}
+
+	if data.InertiaBody == "" {
+		body, err := r.makePageBody(page, markup)
 		if err != nil {
-			return Response{}, fmt.Errorf("inertia: failed to create an HTML container: %w", err)
+			return RenderedPage{}, fmt.Errorf("inertia: failed to create an HTML container: %w", err)
 		}
 
 		data.InertiaBody = body
@@ -321,84 +310,62 @@ func (r *Renderer) render(
 	body.Reset()
 
 	defer func() {
-		body.Reset()
-		bufPool.Put(body)
+		if body.Cap() <= MaxPooledBufferSize {
+			body.Reset()
+			bufPool.Put(body)
+		}
 	}()
 
 	if err := r.t.Execute(body, &data); err != nil {
-		return Response{}, fmt.Errorf("inertia: failed to execute HTML template: %w", err)
+		return RenderedPage{}, fmt.Errorf("inertia: failed to execute HTML template: %w", err)
 	}
 
 	if observer.observe != nil {
 		observer.observe(page)
 	}
 
-	return Response{
-		Headers: map[string]string{
-			inertiaheader.HeaderContentType: inertiaheader.ContentTypeHTML,
-		},
-		Body: append([]byte(nil), body.Bytes()...),
-	}, nil
+	return RenderedPage{body: bytes.Clone(body.Bytes()), isInertia: false}, nil
 }
 
-// makeRootView creates a root view element with the given page data.
-func (r *Renderer) makeRootView(page *Page) (template.HTML, error) {
-	pageScript, err := r.makePageScript(page)
-	if err != nil {
-		return "", err
-	}
-
-	var w bytes.Buffer
-
-	_ = must.Must(w.WriteString(string(pageScript)))
+func makeRootViewMarkup(rootViewID string, attrs map[string]string) string {
+	var w strings.Builder
 
 	_ = must.Must(w.WriteString(`<div id="`))
-	_ = must.Must(w.WriteString(r.rootViewID))
-	_ = must.Must(w.WriteRune('"'))
-	_ = must.Must(w.WriteRune(' '))
+	_ = must.Must(w.WriteString(rootViewID))
+	_ = must.Must(w.WriteString(`" `))
 
-	if r.rootViewAttrs != nil {
-		for _, kv := range r.rootViewAttrs {
-			// Skip generated attributes as they're already set.
-			if bytes.Equal(kv.key, []byte("data-page")) || bytes.Equal(kv.key, []byte("id")) {
-				continue
-			}
-
-			_ = must.Must(w.Write(kv.key))
-			_ = must.Must(w.WriteRune('='))
-			_ = must.Must(w.WriteRune('"'))
-			template.HTMLEscape(&w, kv.value)
-			_ = must.Must(w.WriteRune('"'))
-			_ = must.Must(w.WriteRune(' '))
+	for key, value := range attrs {
+		// Skip generated attributes.
+		if key == "data-page" || key == "id" {
+			continue
 		}
+
+		_ = must.Must(w.WriteString(key))
+		_ = must.Must(w.WriteString(`="`))
+		template.HTMLEscape(&w, []byte(value))
+		_ = must.Must(w.WriteString(`" `))
 	}
 
 	_ = must.Must(w.WriteString(`></div>`))
 
-	//nolint:gosec
-	return template.HTML(w.String()), nil
+	return w.String()
 }
 
-func (r *Renderer) makePageScript(page *Page) (template.HTML, error) {
-	var w strings.Builder
-
-	_ = must.Must(w.WriteString(`<script data-page="`))
-	_ = must.Must(w.WriteString(strings.TrimSpace(r.rootViewID)))
-	_ = must.Must(w.WriteString(`" type="application/json">`))
-
-	b, err := json.Marshal(page, r.jsonMarshalOpts...)
+func (r *Renderer) makePageBody(page *Page, markup string) (template.HTML, error) {
+	b, err := json.Marshal(page, r.jsonHTMLOpts)
 	if err != nil {
 		return "", fmt.Errorf("inertia: an error occurred while rendering page: %w", err)
 	}
 
-	b = bytes.ReplaceAll(b, []byte("&"), []byte(`\u0026`))
-	b = bytes.ReplaceAll(b, []byte("<"), []byte(`\u003c`))
-	b = bytes.ReplaceAll(b, []byte(">"), []byte(`\u003e`))
-	b = bytes.ReplaceAll(b, []byte("\u2028"), []byte(`\u2028`))
-	b = bytes.ReplaceAll(b, []byte("\u2029"), []byte(`\u2029`))
+	const scriptEnd = `</script>`
 
+	var w strings.Builder
+
+	w.Grow(len(r.pageScriptPrefix) + len(b) + len(scriptEnd) + len(markup))
+	_ = must.Must(w.WriteString(r.pageScriptPrefix))
 	_ = must.Must(w.Write(b))
-	_ = must.Must(w.WriteString(`</script>`))
+	_ = must.Must(w.WriteString(scriptEnd))
+	_ = must.Must(w.WriteString(markup))
 
 	return template.HTML(w.String()), nil //nolint:gosec
 }
@@ -428,6 +395,21 @@ func (s *RenderScope) Render(
 	name string,
 	renderCtx RenderContext,
 ) (Response, error) {
+	page, err := RenderPage(ctx, s, name, renderCtx)
+	if err != nil {
+		return Response{}, err
+	}
+
+	return page.response(), nil
+}
+
+// RenderPage renders a page for the HTTP handler without assembling a header map.
+func RenderPage(
+	ctx context.Context,
+	s *RenderScope,
+	name string,
+	renderCtx RenderContext,
+) (RenderedPage, error) {
 	if len(s.flash) > 0 || len(renderCtx.Flash) > 0 {
 		flash := make(map[string]any, len(s.flash)+len(renderCtx.Flash))
 		maps.Copy(flash, s.flash)
@@ -479,12 +461,6 @@ type TemplateData struct {
 
 	// InertiaBody contains the rendered page content.
 	InertiaBody template.HTML
-}
-
-// pair is a key-value pair.
-type pair[K any, V any] struct {
-	key   K
-	value V
 }
 
 func renderType(req Request) string {
