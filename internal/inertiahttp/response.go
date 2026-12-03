@@ -1,6 +1,7 @@
 package inertiahttp
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 )
@@ -20,7 +21,7 @@ func (r Response) Write(w http.ResponseWriter, status int) error {
 		w.Header().Set(key, value)
 	}
 
-	w.WriteHeader(status)
+	w.WriteHeader(cmp.Or(status, http.StatusOK))
 
 	if _, err := w.Write(r.Body); err != nil {
 		return fmt.Errorf("inertia: failed to write response: %w", err)

@@ -117,7 +117,7 @@ func Render(w http.ResponseWriter, r *http.Request, componentName string, rCtx R
 		return err //nolint:wrapcheck
 	}
 
-	return resp.Write(w, http.StatusOK) //nolint:wrapcheck
+	return resp.Write(w, rCtx.Status) //nolint:wrapcheck
 }
 
 // MustRender is like Render, but panics if an error occurs.
