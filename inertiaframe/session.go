@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
-	"time"
 
 	"go.inout.gg/foundations/debug"
 	"go.inout.gg/foundations/http/httpcookie"
@@ -60,7 +59,10 @@ func sessionFromRequest(r *http.Request) (*session, error) {
 	val := httpcookie.Get(r, SessionCookieName)
 	if val == "" {
 		//nolint:exhaustruct
-		return &session{}, nil
+		sess := &session{}
+		*r = *r.WithContext(context.WithValue(r.Context(), kSessCtx, sess))
+
+		return sess, nil
 	}
 
 	b, err := base64.RawURLEncoding.DecodeString(val)
@@ -78,7 +80,7 @@ func sessionFromRequest(r *http.Request) (*session, error) {
 	}
 
 	// Save session for future requests.
-	*r = *r.WithContext(context.WithValue(r.Context(), kSessCtx, sess))
+	*r = *r.WithContext(context.WithValue(r.Context(), kSessCtx, &sess))
 
 	return &sess, nil
 }
@@ -106,8 +108,8 @@ func (s *session) ErrorBag() string {
 func (s *session) Referer() string { return s.Path_ }
 
 // Clear deletes the session cookie from the client.
-func (s *session) Clear(w http.ResponseWriter, r *http.Request) {
-	httpcookie.Delete(w, r, SessionCookieName)
+func (s *session) Clear(w http.ResponseWriter) {
+	writeSessionCookie(w, "", -1)
 }
 
 // Save persists the session to a cookie sent to the client.
@@ -117,8 +119,8 @@ func (s *session) Save(w http.ResponseWriter) error {
 	buf := bufPool.Get().(*bytes.Buffer) //nolint:forcetypeassert
 
 	defer func() {
-		bufPool.Put(buf)
 		buf.Reset()
+		bufPool.Put(buf)
 	}()
 
 	err := gob.NewEncoder(buf).Encode(s)
@@ -126,20 +128,21 @@ func (s *session) Save(w http.ResponseWriter) error {
 		return fmt.Errorf("inertiaframe: failed to encode session: %w", err)
 	}
 
+	writeSessionCookie(w, base64.RawURLEncoding.EncodeToString(buf.Bytes()), 0)
+	d("saved %d errors path=%q", len(s.ValidationErrors_), s.Path_)
+
+	return nil
+}
+
+func writeSessionCookie(w http.ResponseWriter, value string, maxAge int) {
 	//nolint:exhaustruct
-	cookie := &http.Cookie{
+	http.SetCookie(w, &http.Cookie{
 		Name:     SessionCookieName,
-		Value:    base64.RawURLEncoding.EncodeToString(buf.Bytes()),
+		Value:    value,
 		Path:     SessionPath,
 		HttpOnly: true,
 		Secure:   true,
 		SameSite: http.SameSiteLaxMode,
-		Expires:  time.Now(),
-	}
-
-	http.SetCookie(w, cookie)
-
-	d("saved %d errors path=%q", len(s.ValidationErrors_), s.Path_)
-
-	return nil
+		MaxAge:   maxAge,
+	})
 }

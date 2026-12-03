@@ -194,7 +194,10 @@ func (r *Renderer) render(
 	)
 	rawProps = append(rawProps, renderCtx.SharedProps...)
 	rawProps = append(rawProps, renderCtx.Props...)
-	rawProps = append(rawProps, makeValidationErrors(renderCtx.ValidationErrorer, renderCtx.ErrorBag))
+	rawProps = append(rawProps, makeValidationErrors(
+		renderCtx.ValidationErrorer,
+		cmp.Or(renderCtx.ErrorBag, req.ErrorBag),
+	))
 
 	page, err := r.protocol.Render(ctx, inertiaprotocol.Request{
 		URL:               req.URL,
@@ -372,21 +375,24 @@ func (s *RenderScope) Render(
 	return s.renderer.render(ctx, s.req, name, renderCtx)
 }
 
-func makeValidationErrors(errorers []inertiaprop.ValidationErrorer, errorBag string) inertiaprop.Prop {
-	m := make(map[string]string)
+func makeValidationErrors(
+	errorers []inertiaprop.ValidationErrorer,
+	errorBag string,
+) inertiaprop.Prop {
+	messages := make(map[string][]string)
 
 	for _, errorer := range errorers {
-		errs := errorer.ValidationErrors()
-		for _, err := range errs {
-			m[err.Field()] = err.Error()
+		for _, err := range errorer.ValidationErrors() {
+			field := err.Field()
+			messages[field] = append(messages[field], err.Error())
 		}
 	}
 
-	if errorBag != inertiaprop.DefaultErrorBag {
-		return inertiaalways.New(errorBag, map[string]map[string]string{"errors": m})
+	if errorBag != inertiaprop.DefaultErrorBag && len(messages) > 0 {
+		return inertiaalways.New("errors", map[string]map[string][]string{errorBag: messages})
 	}
 
-	return inertiaalways.New("errors", m)
+	return inertiaalways.New("errors", messages)
 }
 
 // TemplateData contains the data passed to the HTML template during rendering.

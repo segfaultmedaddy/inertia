@@ -70,8 +70,8 @@ func WithSharedProps(props Proper) RenderContextOption {
 	}
 }
 
-// WithValidationErrors adds validation errors to be displayed on the page.
-// Multiple calls append errors to the same or different error bags.
+// WithValidationErrors adds validation errors to the page. Each field's
+// messages are sent as an array in the order they were added.
 //
 // The errorBag parameter allows scoping errors to specific forms on the same page.
 func WithValidationErrors(errorers inertiaprop.ValidationErrorer, errorBag string) RenderContextOption {
