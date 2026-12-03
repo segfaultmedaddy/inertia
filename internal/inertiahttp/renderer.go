@@ -57,9 +57,6 @@ type Config struct {
 	RootViewID    string
 	JSONOptions   []json.Options
 	Concurrency   int
-	// AllValidationErrors sends all messages for each field as an array.
-	// By default, only the first message is sent as a string.
-	AllValidationErrors bool
 }
 
 func (c *Config) defaults() {
@@ -78,16 +75,15 @@ func (c *Config) defaults() {
 //
 
 type Renderer struct {
-	ssrClient           SSRClient
-	renderDuration      metric.Float64Histogram
-	t                   *template.Template  // required, must be non-nil
-	telemetry           *inertiaotel.Config // required, defaults to inertiaotel.DefaultConfig
-	protocol            *inertiaprotocol.Renderer
-	rootViewID          string // required, defaults to DefaultRootViewID
-	version             string
-	jsonMarshalOpts     []json.Options
-	rootViewAttrs       []pair[[]byte, []byte]
-	allValidationErrors bool
+	ssrClient       SSRClient
+	renderDuration  metric.Float64Histogram
+	t               *template.Template  // required, must be non-nil
+	telemetry       *inertiaotel.Config // required, defaults to inertiaotel.DefaultConfig
+	protocol        *inertiaprotocol.Renderer
+	rootViewID      string // required, defaults to DefaultRootViewID
+	version         string
+	jsonMarshalOpts []json.Options
+	rootViewAttrs   []pair[[]byte, []byte]
 }
 
 // New creates a Renderer with the provided HTML template and configuration.
@@ -109,14 +105,13 @@ func New(t *template.Template, config *Config) *Renderer {
 	}
 
 	r := &Renderer{ //nolint:exhaustruct
-		t:                   t,
-		ssrClient:           config.SSRClient,
-		jsonMarshalOpts:     config.JSONOptions,
-		version:             config.Version,
-		rootViewID:          config.RootViewID,
-		rootViewAttrs:       attrs,
-		allValidationErrors: config.AllValidationErrors,
-		telemetry:           config.Telemetry,
+		t:               t,
+		ssrClient:       config.SSRClient,
+		jsonMarshalOpts: config.JSONOptions,
+		version:         config.Version,
+		rootViewID:      config.RootViewID,
+		rootViewAttrs:   attrs,
+		telemetry:       config.Telemetry,
 		protocol: inertiaprotocol.New(
 			pond.NewResultPool[inertiaprotocol.Result](config.Concurrency),
 			config.Telemetry,
@@ -202,7 +197,6 @@ func (r *Renderer) render(
 	rawProps = append(rawProps, makeValidationErrors(
 		renderCtx.ValidationErrorer,
 		cmp.Or(renderCtx.ErrorBag, req.ErrorBag),
-		r.allValidationErrors,
 	))
 
 	page, err := r.protocol.Render(ctx, inertiaprotocol.Request{
@@ -384,27 +378,21 @@ func (s *RenderScope) Render(
 func makeValidationErrors(
 	errorers []inertiaprop.ValidationErrorer,
 	errorBag string,
-	all bool,
 ) inertiaprop.Prop {
-	m := make(map[string]any)
+	messages := make(map[string][]string)
 
 	for _, errorer := range errorers {
 		for _, err := range errorer.ValidationErrors() {
 			field := err.Field()
-			if all {
-				messages, _ := m[field].([]string)
-				m[field] = append(messages, err.Error())
-			} else if _, exists := m[field]; !exists {
-				m[field] = err.Error()
-			}
+			messages[field] = append(messages[field], err.Error())
 		}
 	}
 
-	if errorBag != inertiaprop.DefaultErrorBag && len(m) > 0 {
-		return inertiaalways.New("errors", map[string]any{errorBag: m})
+	if errorBag != inertiaprop.DefaultErrorBag && len(messages) > 0 {
+		return inertiaalways.New("errors", map[string]map[string][]string{errorBag: messages})
 	}
 
-	return inertiaalways.New("errors", m)
+	return inertiaalways.New("errors", messages)
 }
 
 // TemplateData contains the data passed to the HTML template during rendering.
