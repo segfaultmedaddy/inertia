@@ -14,8 +14,8 @@ type Response struct {
 	Body    []byte
 }
 
-// Write sends the rendered response.
-func (r Response) Write(w http.ResponseWriter, status int) error {
+// WritePage sends the rendered response.
+func WritePage(w http.ResponseWriter, status int, r Response) error {
 	for key, value := range r.Headers {
 		w.Header().Set(key, value)
 	}
