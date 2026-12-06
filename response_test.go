@@ -51,6 +51,41 @@ func TestRender_ValidationErrors(t *testing.T) {
 			},
 		}, page.Props.Errors)
 	})
+
+	t.Run("it should keep messages separate when two error bags contain the same field", func(t *testing.T) {
+		t.Parallel()
+
+		renderCtx := NewRenderContext(
+			WithValidationErrors(ValidationErrors{
+				NewValidationError("email", "Already registered."),
+			}, "signup"),
+			WithValidationErrors(ValidationErrors{
+				NewValidationError("email", "Enter a reply address."),
+			}, "contact"),
+		)
+		handler := newMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.NoError(t, Render(w, r, "Forms", renderCtx))
+		}), nil)
+		r, w := inertiatest.NewRequest(t, http.MethodGet, "/inertia", &inertiatest.RequestConfig{
+			Inertia: true,
+		})
+
+		handler.ServeHTTP(w, r)
+
+		require.Equal(t, http.StatusOK, w.Code)
+
+		var page struct {
+			Props struct {
+				Errors json.RawMessage `json:"errors"`
+			} `json:"props"`
+		}
+
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &page))
+		assert.JSONEq(t, `{
+			"signup": {"email": ["Already registered."]},
+			"contact": {"email": ["Enter a reply address."]}
+		}`, string(page.Props.Errors))
+	})
 }
 
 func TestRedirect_StandardRequest(t *testing.T) {
