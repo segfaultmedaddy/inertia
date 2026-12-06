@@ -36,6 +36,29 @@ func (f partialFilter) selects(path string) bool {
 	return f.includes(path) || (!f.excludes(path) && hasDescendant(f.only, path))
 }
 
+// selectsChild checks relative paths without building a path for every child.
+// The parent has already passed selects, so no exclusion contains it.
+func (f partialFilter) selectsChild(prefix, key string, includesParent bool) bool {
+	for _, except := range f.except {
+		if relative, ok := strings.CutPrefix(except, prefix); ok && pathMatches(key, relative) {
+			return false
+		}
+	}
+
+	if includesParent {
+		return true
+	}
+
+	for _, only := range f.only {
+		if relative, ok := strings.CutPrefix(only, prefix); ok &&
+			(pathMatches(key, relative) || pathMatches(relative, key)) {
+			return true
+		}
+	}
+
+	return false
+}
+
 func hasDescendant(keys []string, path string) bool {
 	prefix := path + "."
 	for _, key := range keys {
@@ -73,17 +96,7 @@ func (f partialFilter) filterValue(path string, value any) any {
 
 	switch {
 	case data.Kind() == reflect.Map && data.Type().Key().Kind() == reflect.String && !data.IsNil():
-		result := make(map[string]any, data.Len())
-		for iter := data.MapRange(); iter.Next(); {
-			key := iter.Key().String()
-
-			child := inertiaprop.QualifyPath(path, key)
-			if f.selects(child) {
-				result[key] = f.filterValue(child, iter.Value().Interface())
-			}
-		}
-
-		return result
+		return f.filterMap(path, data)
 	case data.Kind() == reflect.Array || data.Kind() == reflect.Slice:
 		if data.Type().Elem().Kind() == reflect.Uint8 ||
 			(data.Kind() == reflect.Slice && data.IsNil()) {
@@ -96,25 +109,52 @@ func (f partialFilter) filterValue(path string, value any) any {
 	}
 }
 
-func (f partialFilter) filterArray(path string, data reflect.Value) any {
-	items := make([]any, 0, data.Len())
+func (f partialFilter) filterMap(path string, data reflect.Value) any {
+	includesParent := f.includes(path)
+	result := make(map[string]any, f.childCapacity(data.Len(), includesParent))
+	key := reflect.New(data.Type().Key()).Elem()
+	prefix := path + "."
 
-	var sparse map[string]any
+	for iter := data.MapRange(); iter.Next(); {
+		key.SetIterKey(iter)
+
+		name := key.String()
+		if name == "" || f.selectsChild(prefix, name, includesParent) {
+			child := inertiaprop.QualifyPath(path, name)
+			result[name] = f.filterValue(child, iter.Value().Interface())
+		}
+	}
+
+	return result
+}
+
+func (f partialFilter) filterArray(path string, data reflect.Value) any {
+	includesParent := f.includes(path)
+	capacity := f.childCapacity(data.Len(), includesParent)
+	items := make([]any, 0, capacity)
+	prefix := path + "."
+
+	var (
+		sparse    map[string]any
+		indexText [20]byte
+	)
 
 	for i := range data.Len() {
-		key := strconv.Itoa(i)
-
-		child := inertiaprop.QualifyPath(path, key)
-		if !f.selects(child) {
+		index := strconv.AppendInt(indexText[:0], int64(i), 10)
+		if !f.selectsChild(prefix, string(index), includesParent) {
 			continue
 		}
 
+		key := string(index)
+
 		if sparse == nil && i != len(items) {
-			sparse = make(map[string]any, data.Len())
+			sparse = make(map[string]any, capacity)
 			for index, item := range items {
 				sparse[strconv.Itoa(index)] = item
 			}
 		}
+
+		child := inertiaprop.QualifyPath(path, key)
 
 		value := f.filterValue(child, data.Index(i).Interface())
 		if sparse == nil {
@@ -131,18 +171,37 @@ func (f partialFilter) filterArray(path string, data reflect.Value) any {
 	return items
 }
 
+func (f partialFilter) childCapacity(size int, includesParent bool) int {
+	if includesParent {
+		return size
+	}
+
+	return min(size, len(f.only))
+}
+
 func uniqueProps(props []inertiaprop.Prop) []inertiaprop.Prop {
 	indices := make(map[string]int, len(props))
-	result := make([]inertiaprop.Prop, 0, len(props))
 
-	for _, prop := range props {
+	var result []inertiaprop.Prop
+
+	for i, prop := range props {
 		key := prop.Key()
 		if index, ok := indices[key]; ok {
+			if result == nil {
+				result = append(make([]inertiaprop.Prop, 0, len(props)), props[:i]...)
+			}
+
 			result[index] = prop
-		} else {
+		} else if result != nil {
 			indices[key] = len(result)
 			result = append(result, prop)
+		} else {
+			indices[key] = i
 		}
+	}
+
+	if result == nil {
+		return props
 	}
 
 	return result
