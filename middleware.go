@@ -49,6 +49,9 @@ var DefaultInvalidRequestHandler = func(w http.ResponseWriter, _ *http.Request, 
 
 // MiddlewareConfig configures the behavior of the Inertia.js middleware.
 type MiddlewareConfig struct {
+	// FlashStore persists one-time data across requests. It is optional.
+	FlashStore FlashStore
+
 	// EmptyResponseHandler is called when a handler produces no response body.
 	//
 	// If nil, defaults to returning HTTP 204 No Content with an error message.
@@ -126,13 +129,13 @@ func NewMiddleware(renderer *Renderer, opts ...func(*MiddlewareConfig)) func(htt
 
 			h.Add(inertiaheader.HeaderVary, inertiaheader.HeaderXInertia)
 
-			if !req.IsInertia {
+			if !req.IsInertia && config.FlashStore == nil {
 				next.ServeHTTP(w, r)
 				return
 			}
 
 			serverVersion := renderer.Version()
-			if r.Method == http.MethodGet && req.Version != serverVersion {
+			if req.IsInertia && r.Method == http.MethodGet && req.Version != serverVersion {
 				span.SetAttributes(
 					attribute.Bool("inertia.version.mismatch", req.Version != renderer.Version()),
 				)
@@ -144,8 +147,54 @@ func NewMiddleware(renderer *Renderer, opts ...func(*MiddlewareConfig)) func(htt
 				return
 			}
 
+			store := config.FlashStore
+			if store != nil && r.Header.Get(inertiaheader.HeaderPurpose) != "prefetch" {
+				data, err := store.LoadFlash(r)
+				if err != nil {
+					d("failed to load flash data: %v", err)
+					http.Error(
+						w,
+						http.StatusText(http.StatusInternalServerError),
+						http.StatusInternalServerError,
+					)
+
+					return
+				}
+
+				scope.SetFlash(data)
+			}
+
 			rww := newResponseWriter(w)
+			defer rww.release()
+
 			next.ServeHTTP(rww, r)
+
+			if store != nil {
+				status := rww.statusCode
+				pageSent := rww.size > 0 && h.Get("Location") == "" &&
+					h.Get(inertiaheader.HeaderXInertiaLocation) == "" &&
+					h.Get(inertiaheader.HeaderXInertiaRedirect) == "" &&
+					(status < 300 || status >= 400)
+
+				if data, changed := scope.PendingFlash(pageSent); changed {
+					if err := store.SaveFlash(w, r, data); err != nil {
+						d("failed to save flash data: %v", err)
+						h.Del(inertiaheader.HeaderXInertia)
+						http.Error(
+							w,
+							http.StatusText(http.StatusInternalServerError),
+							http.StatusInternalServerError,
+						)
+
+						return
+					}
+				}
+			}
+
+			if !req.IsInertia {
+				rww.flush()
+				return
+			}
 
 			if rww.statusCode == http.StatusFound &&
 				slices.Contains(seeOtherMethods, r.Method) {
