@@ -382,7 +382,7 @@ func (h *handler[M]) render(
 		sess.Clear(w)
 	}
 
-	return inertiahttp.WritePage(w, http.StatusOK, resp) //nolint:wrapcheck
+	return inertiahttp.Write(w, http.StatusOK, resp) //nolint:wrapcheck
 }
 
 func (h *handler[M]) handlePrecognition(
