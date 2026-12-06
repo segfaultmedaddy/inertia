@@ -74,12 +74,8 @@ func WithSharedProps(props Proper) RenderContextOption {
 // messages are sent as an array in the order they were added.
 //
 // The errorBag parameter allows scoping errors to specific forms on the same page.
-func WithValidationErrors(errorers inertiaprop.ValidationErrorer, errorBag string) RenderContextOption {
+func WithValidationErrors(errors inertiaprop.ValidationErrorer, errorBag string) RenderContextOption {
 	return func(renderCtx *RenderContext) {
-		if errorers == nil {
-			return
-		}
-
-		renderCtx.AddValidationErrorsToBag(errorers, errorBag)
+		renderCtx.AddValidationErrors(errors, errorBag)
 	}
 }

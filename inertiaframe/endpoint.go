@@ -345,14 +345,14 @@ func (h *handler[M]) render(
 
 	errs := sess.ValidationErrors()
 	if len(errs) > 0 {
-		renderCtx.ErrorBag = sess.ErrorBag()
-		renderCtx.AddValidationErrorer(inertia.ValidationErrors(errs))
+		bag := sess.ErrorBag()
+		renderCtx.AddValidationErrors(inertia.ValidationErrors(errs), bag)
 
 		h.metrics.validationErrorsCounter.Add(
 			r.Context(),
 			int64(len(errs)),
 			metric.WithAttributes(
-				attribute.String("inertiaframe.error_bag", renderCtx.ErrorBag),
+				attribute.String("inertiaframe.error_bag", bag),
 			),
 		)
 	}
