@@ -39,3 +39,16 @@ func (ctx *RenderContext) AddValidationErrorer(err inertiaprop.ValidationErrorer
 
 	ctx.ValidationErrorer = append(ctx.ValidationErrorer, err)
 }
+
+type scopedValidationError struct {
+	inertiaprop.ValidationErrorer
+
+	bag string
+}
+
+// AddValidationErrorsToBag retains the bag for this collection when further
+// options are applied to the context.
+func (ctx *RenderContext) AddValidationErrorsToBag(err inertiaprop.ValidationErrorer, bag string) {
+	ctx.ErrorBag = bag
+	ctx.AddValidationErrorer(scopedValidationError{ValidationErrorer: err, bag: bag})
+}

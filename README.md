@@ -140,6 +140,14 @@ func main() {
 }
 ```
 
+## Validation errors
+
+Page responses now return every message for a field, in order. If your client
+previously treated `page.props.errors.email` as a string, read
+`page.props.errors.email?.[0]` for the first message or iterate over the array
+to display them all. For a named bag such as `signup`, use
+`page.props.errors.signup?.email?.[0]`.
+
 ## License
 
 MIT licensed.

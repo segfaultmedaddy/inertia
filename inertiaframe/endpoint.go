@@ -398,7 +398,7 @@ func (h *handler[M]) handlePrecognition(
 
 		for _, err := range verr.ValidationErrors() {
 			field := err.Field()
-			if len(req.PrecognitionProps) == 0 ||
+			if req.PrecognitionProps == nil ||
 				slices.ContainsFunc(req.PrecognitionProps, func(pattern string) bool {
 					return matchesPrecognitionField(field, pattern)
 				}) {

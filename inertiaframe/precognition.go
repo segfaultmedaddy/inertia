@@ -7,6 +7,8 @@ import (
 
 // Each wildcard matches one or more characters within a single field segment.
 func matchesPrecognitionField(field, pattern string) bool {
+	// Validators report literal dots without the selector's escape character.
+	pattern = strings.ReplaceAll(pattern, `\.`, ".")
 	if !strings.Contains(pattern, "*") {
 		return field == pattern
 	}
