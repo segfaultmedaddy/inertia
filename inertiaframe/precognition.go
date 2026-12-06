@@ -11,20 +11,22 @@ func matchesPrecognitionField(field, pattern string) bool {
 		return field == pattern
 	}
 
-	for {
-		segment, remainingField, moreField := strings.Cut(field, ".")
-		part, remainingPattern, morePattern := strings.Cut(pattern, ".")
-
-		if moreField != morePattern || !matchesPrecognitionSegment(segment, part) {
+	hasSegment := true
+	for part := range strings.SplitSeq(pattern, ".") {
+		if !hasSegment {
 			return false
 		}
 
-		if !morePattern {
-			return true
-		}
+		var segment string
 
-		field, pattern = remainingField, remainingPattern
+		segment, field, hasSegment = strings.Cut(field, ".")
+
+		if !matchesPrecognitionSegment(segment, part) {
+			return false
+		}
 	}
+
+	return !hasSegment
 }
 
 func matchesPrecognitionSegment(field, pattern string) bool {
@@ -38,28 +40,23 @@ func matchesPrecognitionSegment(field, pattern string) bool {
 		return false
 	}
 
-	lastWildcard := strings.LastIndexByte(remainder, '*')
-
-	field, ok = strings.CutSuffix(field, remainder[lastWildcard+1:])
-	if !ok {
-		return false
-	}
-
-	// Take the earliest match for each interior literal, leaving as much
-	// room as possible for the remaining wildcards.
-	if lastWildcard >= 0 {
-		for literal := range strings.SplitSeq(remainder[:lastWildcard], "*") {
-			_, size := utf8.DecodeRuneInString(field)
-			if size == 0 {
-				return false
-			}
-
-			_, field, ok = strings.Cut(field[size:], literal)
-			if !ok {
-				return false
-			}
+	for field != "" {
+		literal, rest, moreWildcards := strings.Cut(remainder, "*")
+		if !moreWildcards {
+			return len(field) > len(literal) && strings.HasSuffix(field, literal)
 		}
+
+		// Consume one rune for the wildcard, then take the earliest match
+		// for the next literal to leave room for subsequent wildcards.
+		_, size := utf8.DecodeRuneInString(field)
+
+		_, field, ok = strings.Cut(field[size:], literal)
+		if !ok {
+			return false
+		}
+
+		remainder = rest
 	}
 
-	return field != ""
+	return false
 }
