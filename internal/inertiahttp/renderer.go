@@ -253,13 +253,22 @@ func (r *Renderer) render(
 
 			data.InertiaBody = body
 		} else {
-			pageScript, err := r.makePageScript(page)
-			if err != nil {
-				return Response{}, fmt.Errorf("inertia: failed to create an HTML page script: %w", err)
-			}
+			data.InertiaHead = template.HTML(ssrData.Head) //nolint:gosec
+			data.InertiaBody = template.HTML(ssrData.Body) //nolint:gosec
 
-			data.InertiaHead = template.HTML(ssrData.Head)              //nolint:gosec
-			data.InertiaBody = pageScript + template.HTML(ssrData.Body) //nolint:gosec
+			// Custom and older SSR clients may still return only the root element.
+			if !strings.Contains(ssrData.Body, `<script data-page=`) &&
+				!strings.Contains(ssrData.Body, `<script type="application/json" data-page=`) {
+				pageScript, err := r.makePageScript(page)
+				if err != nil {
+					return Response{}, fmt.Errorf(
+						"inertia: failed to create an HTML page script: %w",
+						err,
+					)
+				}
+
+				data.InertiaBody = pageScript + data.InertiaBody
+			}
 		}
 	} else {
 		body, err := r.makeRootView(page)
