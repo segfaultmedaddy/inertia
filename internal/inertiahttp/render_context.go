@@ -14,7 +14,7 @@ type RenderContext struct {
 	// SharedProps are globally shared properties sent to the page component.
 	SharedProps []inertiaprop.Prop
 
-	validationErrors []validationErrorCollection
+	validationErrors []scopedValidationError
 
 	// EncryptHistory instructs the client to encrypt the history state for this page.
 	EncryptHistory bool
@@ -26,18 +26,18 @@ type RenderContext struct {
 	PreserveFragment bool
 }
 
-type validationErrorCollection struct {
-	errors inertiaprop.ValidationErrorer
-	bag    string
+type scopedValidationError struct {
+	error inertiaprop.ValidationErrorer
+	bag   string
 }
 
 // AddValidationErrors appends a collection to its bag. An empty bag uses the
 // request's X-Inertia-Error-Bag header, or leaves the errors unscoped.
 func (ctx *RenderContext) AddValidationErrors(errors inertiaprop.ValidationErrorer, bag string) {
 	if errors != nil {
-		ctx.validationErrors = append(ctx.validationErrors, validationErrorCollection{
-			errors: errors,
-			bag:    bag,
+		ctx.validationErrors = append(ctx.validationErrors, scopedValidationError{
+			error: errors,
+			bag:   bag,
 		})
 	}
 }

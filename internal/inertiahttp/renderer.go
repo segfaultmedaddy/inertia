@@ -376,15 +376,15 @@ func makeValidationErrors(renderCtx RenderContext, requestBag string) inertiapro
 	fields := make(map[string][]string)
 	bags := make(map[string]map[string][]string)
 
-	for _, collection := range renderCtx.validationErrors {
-		errs := collection.errors.ValidationErrors()
+	for _, scoped := range renderCtx.validationErrors {
+		errs := scoped.error.ValidationErrors()
 		if len(errs) == 0 {
 			continue
 		}
 
 		messages := fields
 
-		if bag := cmp.Or(collection.bag, requestBag); bag != inertiaprop.DefaultErrorBag {
+		if bag := cmp.Or(scoped.bag, requestBag); bag != inertiaprop.DefaultErrorBag {
 			if bags[bag] == nil {
 				bags[bag] = make(map[string][]string)
 			}
