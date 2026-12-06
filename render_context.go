@@ -80,7 +80,6 @@ func WithValidationErrors(errorers inertiaprop.ValidationErrorer, errorBag strin
 			return
 		}
 
-		renderCtx.AddValidationErrorer(errorers)
-		renderCtx.ErrorBag = errorBag
+		renderCtx.AddValidationErrorsToBag(errorers, errorBag)
 	}
 }

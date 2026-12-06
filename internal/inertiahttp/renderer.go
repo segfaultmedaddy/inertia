@@ -194,10 +194,7 @@ func (r *Renderer) render(
 	)
 	rawProps = append(rawProps, renderCtx.SharedProps...)
 	rawProps = append(rawProps, renderCtx.Props...)
-	rawProps = append(rawProps, makeValidationErrors(
-		renderCtx.ValidationErrorer,
-		cmp.Or(renderCtx.ErrorBag, req.ErrorBag),
-	))
+	rawProps = append(rawProps, makeValidationErrors(renderCtx, req.ErrorBag))
 
 	page, err := r.protocol.Render(ctx, inertiaprotocol.Request{
 		URL:               req.URL,
@@ -375,24 +372,51 @@ func (s *RenderScope) Render(
 	return s.renderer.render(ctx, s.req, name, renderCtx)
 }
 
-func makeValidationErrors(
-	errorers []inertiaprop.ValidationErrorer,
-	errorBag string,
-) inertiaprop.Prop {
-	messages := make(map[string][]string)
+func makeValidationErrors(renderCtx RenderContext, requestBag string) inertiaprop.Prop {
+	fields := make(map[string][]string)
+	bags := make(map[string]map[string][]string)
 
-	for _, errorer := range errorers {
-		for _, err := range errorer.ValidationErrors() {
+	for _, errorer := range renderCtx.ValidationErrorer {
+		errs := errorer.ValidationErrors()
+		if len(errs) == 0 {
+			continue
+		}
+
+		bag := renderCtx.ErrorBag
+		if scoped, ok := errorer.(scopedValidationError); ok {
+			bag = scoped.bag
+		}
+
+		messages := fields
+
+		if bag = cmp.Or(bag, requestBag); bag != inertiaprop.DefaultErrorBag {
+			if bags[bag] == nil {
+				bags[bag] = make(map[string][]string)
+			}
+
+			messages = bags[bag]
+		}
+
+		for _, err := range errs {
 			field := err.Field()
 			messages[field] = append(messages[field], err.Error())
 		}
 	}
 
-	if errorBag != inertiaprop.DefaultErrorBag && len(messages) > 0 {
-		return inertiaalways.New("errors", map[string]map[string][]string{errorBag: messages})
+	if len(bags) == 0 {
+		return inertiaalways.New("errors", fields)
 	}
 
-	return inertiaalways.New("errors", messages)
+	errors := make(map[string]any, len(fields)+len(bags))
+	for field, messages := range fields {
+		errors[field] = messages
+	}
+
+	for bag, messages := range bags {
+		errors[bag] = messages
+	}
+
+	return inertiaalways.New("errors", errors)
 }
 
 // TemplateData contains the data passed to the HTML template during rendering.

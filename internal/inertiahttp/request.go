@@ -30,7 +30,7 @@ type Request struct {
 	PartialExcept     []string
 	ResetProps        []string
 	ExceptOnceProps   []string
-	PrecognitionProps []string
+	PrecognitionProps []string // nil selects all fields; an empty slice selects none.
 	Precognition      bool
 	IsInertia         bool
 }
@@ -55,9 +55,12 @@ func ParseRequest(r *http.Request) (Request, error) {
 	precognition := r.Header.Get(inertiaheader.HeaderPrecognition) == inertiaheader.HeaderValueTrue
 	if precognition {
 		req.Precognition = true
-		req.PrecognitionProps = parseHeaderValueList(
-			r.Header.Get(inertiaheader.HeaderPrecognitionValidateOnly),
-		)
+		if values := r.Header.Values(inertiaheader.HeaderPrecognitionValidateOnly); len(values) > 0 {
+			req.PrecognitionProps = []string{}
+			for _, value := range values {
+				req.PrecognitionProps = append(req.PrecognitionProps, parseHeaderValueList(value)...)
+			}
+		}
 
 		// If it is a precognition request then we can get the only necessary information
 		// needed for the inertia.Middleware to handle request + precognition request
