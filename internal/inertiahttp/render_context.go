@@ -14,11 +14,7 @@ type RenderContext struct {
 	// SharedProps are globally shared properties sent to the page component.
 	SharedProps []inertiaprop.Prop
 
-	// ErrorBag specifies the validation error bag name for scoped error handling.
-	ErrorBag string
-
-	// ValidationErrorer contains validation errors to be sent to the client.
-	ValidationErrorer []inertiaprop.ValidationErrorer
+	validationErrors []validationErrorCollection
 
 	// EncryptHistory instructs the client to encrypt the history state for this page.
 	EncryptHistory bool
@@ -30,25 +26,18 @@ type RenderContext struct {
 	PreserveFragment bool
 }
 
-// AddValidationErrorer appends validation errors to the context.
-// Multiple calls accumulate errors into a single error bag.
-func (ctx *RenderContext) AddValidationErrorer(err inertiaprop.ValidationErrorer) {
-	if ctx.ValidationErrorer == nil {
-		ctx.ValidationErrorer = make([]inertiaprop.ValidationErrorer, 0, 1)
+type validationErrorCollection struct {
+	errors inertiaprop.ValidationErrorer
+	bag    string
+}
+
+// AddValidationErrors appends a collection to its bag. An empty bag uses the
+// request's X-Inertia-Error-Bag header, or leaves the errors unscoped.
+func (ctx *RenderContext) AddValidationErrors(errors inertiaprop.ValidationErrorer, bag string) {
+	if errors != nil {
+		ctx.validationErrors = append(ctx.validationErrors, validationErrorCollection{
+			errors: errors,
+			bag:    bag,
+		})
 	}
-
-	ctx.ValidationErrorer = append(ctx.ValidationErrorer, err)
-}
-
-type scopedValidationError struct {
-	inertiaprop.ValidationErrorer
-
-	bag string
-}
-
-// AddValidationErrorsToBag retains the bag for this collection when further
-// options are applied to the context.
-func (ctx *RenderContext) AddValidationErrorsToBag(err inertiaprop.ValidationErrorer, bag string) {
-	ctx.ErrorBag = bag
-	ctx.AddValidationErrorer(scopedValidationError{ValidationErrorer: err, bag: bag})
 }
