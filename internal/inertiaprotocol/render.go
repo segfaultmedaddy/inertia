@@ -135,6 +135,7 @@ func (r *Renderer) Render(
 		DeferredProps:    makeDeferredProps(req, renderCtx.Component, declared),
 		ScrollProps:      makeScrollProps(scrollProps, req.ResetProps, props),
 		OnceProps:        makeOnceProps(metadata),
+		LiveProps:        makeLiveProps(declared, props, partial, filter),
 		MergeProps:       mergeProps.append,
 		PrependProps:     mergeProps.prepend,
 		DeepMergeProps:   mergeProps.deepMerge,
@@ -147,6 +148,38 @@ func (r *Renderer) Render(
 		ClearHistory:     renderCtx.ClearHistory,
 		EncryptHistory:   renderCtx.EncryptHistory,
 	}, nil
+}
+
+func makeLiveProps(
+	props []inertiaprop.Prop,
+	values map[string]any,
+	partial bool,
+	filter partialFilter,
+) map[string]LiveProp {
+	var result map[string]LiveProp
+
+	for _, prop := range props {
+		live, ok := prop.(interface{ LiveMetadata() LiveProp })
+		if !ok {
+			continue
+		}
+
+		key := prop.Key()
+		if partial {
+			_, resolved := values[key]
+			if !resolved || (!prop.BypassPartialFilters() && !filter.includes(key)) {
+				continue
+			}
+		}
+
+		if result == nil {
+			result = make(map[string]LiveProp)
+		}
+
+		result[key] = live.LiveMetadata()
+	}
+
+	return result
 }
 
 // resolveProps resolves the props for the given request and component.
