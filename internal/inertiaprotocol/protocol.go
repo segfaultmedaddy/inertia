@@ -5,6 +5,7 @@ package inertiaprotocol
 // It is rendered by the Render function.
 type Page struct {
 	Props            map[string]any        `json:"props"`
+	Flash            map[string]any        `json:"flash,omitempty"`
 	DeferredProps    map[string][]string   `json:"deferredProps,omitempty"`
 	ScrollProps      map[string]ScrollProp `json:"scrollProps,omitempty"`
 	OnceProps        map[string]OnceProp   `json:"onceProps,omitempty"`

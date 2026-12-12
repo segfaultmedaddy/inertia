@@ -19,6 +19,7 @@ const (
 	HeaderVary        = "Vary"
 	HeaderContentType = "Content-Type"
 	HeaderReferer     = "Referer"
+	HeaderPurpose     = "Purpose"
 )
 
 const (
