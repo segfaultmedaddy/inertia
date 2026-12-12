@@ -5,6 +5,7 @@ import (
 
 	"go.inout.gg/foundations/debug"
 
+	"go.segfaultmedaddy.com/inertia/inertiadeferred"
 	"go.segfaultmedaddy.com/inertia/internal/inertiaprop"
 )
 
@@ -20,6 +21,7 @@ type Config struct {
 	previousPage any
 	nextPage     any
 	currentPage  any
+	deferred     *inertiaprop.Deferrable
 	pageName     string
 	wrapper      string
 }
@@ -46,14 +48,26 @@ func WithPageName(pageName string) Option {
 	return func(config *Config) { config.pageName = pageName }
 }
 
+// WithDefer loads the scroll prop in the given deferred group after the initial visit.
+func WithDefer(group string) Option {
+	if group == "" {
+		group = inertiadeferred.DefaultGroup
+	}
+
+	return func(config *Config) {
+		config.deferred = &inertiaprop.Deferrable{Group: group, Rescue: false}
+	}
+}
+
 // Prop is a scrollable prop for infinite scroll pagination.
 //
 // It merges new data with existing data instead of replacing it on partial reloads.
 type Prop struct {
-	val    any
-	merge  *inertiaprop.Mergeable
-	scroll *inertiaprop.Scrollable
-	key    string
+	val      any
+	merge    *inertiaprop.Mergeable
+	scroll   *inertiaprop.Scrollable
+	deferred *inertiaprop.Deferrable
+	key      string
 }
 
 // New creates a scrollable prop for infinite scroll pagination.
@@ -68,7 +82,8 @@ func New(key string, value any, opts ...Option) *Prop {
 	}
 
 	prop := &Prop{
-		val: value,
+		val:      value,
+		deferred: config.deferred,
 		scroll: &inertiaprop.Scrollable{
 			Path:         inertiaprop.QualifyPath(key, "data"),
 			PageName:     config.pageName,
@@ -103,9 +118,9 @@ func (p *Prop) Value(ctx context.Context) (any, error) {
 	return p.val, nil
 }
 
-func (p *Prop) IsFirstLoadIgnorable() bool                  { return false }
+func (p *Prop) IsFirstLoadIgnorable() bool                  { return p.deferred != nil }
 func (p *Prop) BypassPartialFilters() bool                  { return false }
-func (p *Prop) Deferrable() (*inertiaprop.Deferrable, bool) { return nil, false }
+func (p *Prop) Deferrable() (*inertiaprop.Deferrable, bool) { return p.deferred, p.deferred != nil }
 func (p *Prop) Mergeable() (*inertiaprop.Mergeable, bool)   { return p.merge, p.merge != nil }
 func (p *Prop) Scrollable() (*inertiaprop.Scrollable, bool) { return p.scroll, p.scroll != nil }
 func (p *Prop) Onceable() (*inertiaprop.Onceable, bool)     { return nil, false }
