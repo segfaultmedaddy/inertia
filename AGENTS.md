@@ -7,7 +7,7 @@ Hard rules that must never be violated:
 - Never commit changes unless the user explicitly asks for it.
 - Never revert, discard, overwrite, or clean user changes made outside the agent's cycle.
 - Do not make source edits while committing unless the user explicitly asks for fixes too.
-- Do not push.
+- Push to a separate branch only when the user explicitly asks. Never push to `main`.
 
 ## Testing
 
@@ -17,7 +17,8 @@ Hard rules that must never be violated:
 
 ### Modifying tests
 
-- Never change any tests without explicitly asking and getting approval. Ask per each test change rather than as a batch.
+- Adding or deleting tests does not require approval.
+- Ask for and receive explicit approval before modifying existing tests or snapshots. Request approval once for all modifications required by the same change, even across multiple files.
 
 ### Test messages
 
