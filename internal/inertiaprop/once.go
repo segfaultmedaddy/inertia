@@ -19,6 +19,8 @@ func (o *OnceOpts) Key(key string) *OnceOpts {
 	return o
 }
 
+// ExpiresAt sets the client cache expiration as a Unix timestamp in milliseconds.
+// A nil timestamp means the prop has no expiration.
 func (o *OnceOpts) ExpiresAt(expiresAt *int64) *OnceOpts {
 	o.expiresAt = expiresAt
 	return o

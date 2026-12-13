@@ -23,7 +23,7 @@ type Option func(*Config)
 // Non-lazy prop is still resolved sequencially.
 func WithConcurrent(config *Config) { config.concurrent = true }
 
-// Prop is always included in responses, regardless of partial reload filters.
+// Prop bypasses partial reload filters within its containing group.
 type Prop struct {
 	val        any
 	valFn      inertiaprop.Lazy
@@ -33,8 +33,8 @@ type Prop struct {
 
 // New creates a prop that is always included in responses.
 //
-// It bypasses partial reload filters, ensuring the prop is present even when
-// the client requests only specific props via only/except.
+// Top-level props are always included. Nested props are included whenever
+// their parent group is selected, even if the prop itself is excluded.
 func New(key string, val any) *Prop {
 	debug.Assert(key != "", "key must be non-empty")
 

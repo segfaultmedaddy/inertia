@@ -44,7 +44,7 @@ func WithWrapper(wrapper string) Option {
 	return func(config *Config) { config.wrapper = wrapper }
 }
 
-// WithPageName sets the query parameter name used for pagination.
+// WithPageName sets the query parameter name used for pagination. It defaults to "page".
 func WithPageName(pageName string) Option {
 	return func(config *Config) { config.pageName = pageName }
 }
@@ -87,7 +87,7 @@ func New(key string, value any, opts ...Option) *Prop {
 		deferred: config.deferred,
 		scroll: &inertiaprop.Scrollable{
 			Wrapper:      cmp.Or(config.wrapper, "data"),
-			PageName:     config.pageName,
+			PageName:     cmp.Or(config.pageName, "page"),
 			PreviousPage: config.previousPage,
 			NextPage:     config.nextPage,
 			CurrentPage:  config.currentPage,
