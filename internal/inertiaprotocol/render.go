@@ -170,11 +170,11 @@ func (r *Renderer) resolveProps(
 
 			if len(req.ExceptOnceProps) > 0 {
 				once, ok := prop.Onceable()
-				field.cached = ok && !once.Fresh &&
+				field.isClientCached = ok && !once.Fresh &&
 					slices.Contains(req.ExceptOnceProps, cmp.Or(once.Key, field.path))
 			}
 
-			if field.cached || prop.IsFirstLoadIgnorable() {
+			if field.isClientCached || prop.IsFirstLoadIgnorable() {
 				continue
 			}
 		} else {
@@ -295,13 +295,13 @@ func (p *Page) populate(req Request, props []resolvedProp, partial bool) error {
 		}
 
 		if !partial {
-			if deferred, ok := prop.Deferrable(); ok && !field.cached {
+			if deferred, ok := prop.Deferrable(); ok && !field.isClientCached {
 				group := deferred.Group
 				put(&p.DeferredProps, group, append(p.DeferredProps[group], key))
 			}
 
 			// Deferred props still advertise how to merge their follow-up response.
-			if field.cached && !prop.IsFirstLoadIgnorable() {
+			if field.isClientCached && !prop.IsFirstLoadIgnorable() {
 				continue
 			}
 		}

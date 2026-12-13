@@ -49,12 +49,12 @@ func (req *Request) match(path string) partialMatch {
 }
 
 type resolvedProp struct {
-	prop     inertiaprop.Prop
-	value    any
-	path     string
-	resolved bool // A successful nil result is distinct from an omitted prop.
-	match    partialMatch
-	cached   bool
+	prop           inertiaprop.Prop
+	value          any
+	path           string
+	resolved       bool // A successful nil result is distinct from an omitted prop.
+	match          partialMatch
+	isClientCached bool
 }
 
 // Expand groups before evaluating callbacks. A page may override a shared
