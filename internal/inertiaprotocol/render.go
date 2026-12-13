@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/alitto/pond/v2"
@@ -86,465 +87,288 @@ func New(execPool pond.ResultPool[Result], telemetry *inertiaotel.Config) *Rende
 }
 
 // Render returns a rendered page for the given request and context.
-func (r *Renderer) Render(
-	ctx context.Context,
-	req Request,
-	renderCtx Context,
-) (*Page, error) {
+func (r *Renderer) Render(ctx context.Context, req Request, renderCtx Context) (*Page, error) {
 	debug.Assert(renderCtx.Component != "", "component must be non-empty")
 
 	d("component=%q partial=%q props=%d shared=%d",
 		renderCtx.Component, req.PartialComponent,
 		len(renderCtx.Props), len(renderCtx.SharedProps))
 
-	declared := uniqueProps(renderCtx.Props)
+	props, err := declareProps(renderCtx.Props)
+	if err != nil {
+		return nil, err
+	}
+
+	// A mismatched component is a full visit, even with partial headers.
 	partial := req.PartialComponent == renderCtx.Component
-	filter := partialFilter{only: req.PartialData, except: req.PartialExcept}
+	capacity := len(renderCtx.Props)
 
-	props, rescuedProps, err := r.resolveProps(ctx, req, partial, filter, declared)
-	if err != nil {
-		return nil, err
+	if partial && len(req.PartialData) > 0 {
+		capacity = min(capacity, len(req.PartialData)+1) // Include the always-present errors prop.
 	}
 
-	metadata := declared
-	scrollProps := declared
-
-	if partial {
-		metadata = nil
-		scrollProps = nil
-
-		for _, prop := range declared {
-			key := prop.Key()
-			if _, ok := props[key]; ok {
-				scrollProps = append(scrollProps, prop)
-				if filter.includes(key) {
-					metadata = append(metadata, prop)
-				}
-			}
-		}
-	}
-
-	mergeProps, err := makeMergeProps(metadata, req.ResetProps, req.ScrollMergeIntent)
-	if err != nil {
-		return nil, err
-	}
-
-	return &Page{
+	page := &Page{ //nolint:exhaustruct // Resolution fills in the optional metadata.
 		Component:        renderCtx.Component,
-		Props:            nestProps(props),
-		DeferredProps:    makeDeferredProps(req, renderCtx.Component, declared),
-		ScrollProps:      makeScrollProps(scrollProps, req.ResetProps, props),
-		OnceProps:        makeOnceProps(metadata),
-		MergeProps:       mergeProps.append,
-		PrependProps:     mergeProps.prepend,
-		DeepMergeProps:   mergeProps.deepMerge,
-		MatchPropsOn:     mergeProps.matchOn,
-		SharedProps:      sharedPropKeys(renderCtx.SharedProps),
-		RescuedProps:     rescuedProps,
+		Props:            make(map[string]any, capacity),
 		URL:              req.URL,
 		Version:          renderCtx.Version,
 		PreserveFragment: renderCtx.PreserveFragment,
 		ClearHistory:     renderCtx.ClearHistory,
 		EncryptHistory:   renderCtx.EncryptHistory,
-	}, nil
+	}
+
+	seen := make(map[string]bool, len(renderCtx.SharedProps))
+	for _, prop := range renderCtx.SharedProps {
+		key, _, _ := strings.Cut(prop.Key(), ".")
+		if !seen[key] {
+			page.SharedProps = append(page.SharedProps, key)
+			seen[key] = true
+		}
+	}
+
+	if err := r.resolveProps(ctx, page, props, &req, partial); err != nil {
+		return nil, err
+	}
+
+	if len(page.RescuedProps) > 0 {
+		r.rescuedPropsCounter.Add(ctx, int64(len(page.RescuedProps)))
+	}
+
+	if err := page.populate(req, props, partial); err != nil {
+		return nil, err
+	}
+
+	return page, nil
 }
 
-// resolveProps resolves the props for the given request and component.
-//
-// It handles both full and partial component requests.
-func (r *Renderer) resolveProps(
-	ctx context.Context,
-	req Request,
-	partial bool,
-	filter partialFilter,
-	props []inertiaprop.Prop,
-) (map[string]any, []string, error) {
-	if partial {
-		return r.resolvePartialComponentRequest(ctx, props, filter)
-	}
-
-	m := make(map[string]any, len(props))
-
-	for _, prop := range props {
-		key := prop.Key()
-
-		// Skip once-per-session props that the client has already loaded.
-		if shouldSkipOnceProp(prop, req.ExceptOnceProps) {
-			continue
-		}
-
-		// Skip deferred and optional props on the first render.
-		if prop.IsFirstLoadIgnorable() {
-			continue
-		}
-
-		val, err := prop.Value(ctx)
-		if err != nil {
-			return nil, nil, fmt.Errorf("inertia: failed to resolve prop %s: %w", key, err)
-		}
-
-		m[key] = val
-	}
-
-	return m, nil, nil
-}
-
-func (r *Renderer) resolvePartialComponentRequest(
-	ctx context.Context,
-	props []inertiaprop.Prop,
-	filter partialFilter,
-) (map[string]any, []string, error) {
-	m := make(map[string]any, len(props))
-	concurrentProps := make([]inertiaprop.Prop, 0, len(props))
-
-	// rescuedProps are deferred props that were failed to resolve,
-	// and marked for being rescued (i.e., not terminating the request),
-	// but instead partially resolve the response with a report of the failed
-	// props and their errors.
-	var rescuedProps []string
-
-	for _, prop := range props {
-		key := prop.Key()
-		if !prop.BypassPartialFilters() && !filter.selects(key) {
-			continue
-		}
-
-		if prop.Concurrent() {
-			concurrentProps = append(concurrentProps, prop)
-		} else {
-			val, err := prop.Value(ctx)
-			if err != nil {
-				// If the error is of type *inertiaprop.RescueError, the prop is rescued
-				// and the error is ignored.
-				//
-				// The rescued properties will be returned to the client via
-				// a special field "rescuedProps" in the response.
-				if re, ok := errors.AsType[*inertiaprop.RescueError](err); ok {
-					d("rescued prop %q: %v", re.Key, re.Err)
-					rescuedProps = append(rescuedProps, re.Key)
-
-					continue // prevent adding the rescued prop to the list of resolved props.
-				}
-
-				return nil, nil, fmt.Errorf(
-					"inertia: failed to resolve prop %s: %w",
-					key, err,
-				)
-			}
-
-			m[key] = filter.value(prop, val)
-		}
-	}
-
-	switch len(concurrentProps) {
-	case 0:
-		// Nothing to do.
-	case 1:
-		// Single concurrent prop: resolve inline. The pool machinery
-		// (linked buffer, task group, composite future) is far more expensive
-		// than the Value call itself for a single item.
-		prop := concurrentProps[0]
-		key := prop.Key()
-
-		val, err := prop.Value(ctx)
-		if err != nil {
-			if re, ok := errors.AsType[*inertiaprop.RescueError](err); ok {
-				d("rescued prop %q: %v", re.Key, re.Err)
-				rescuedProps = append(rescuedProps, re.Key)
-
-				break // prevent adding the rescued prop to the list of resolved props.
-			}
-
-			return nil, nil, fmt.Errorf(
-				"inertia: failed to resolve prop %s: %w",
-				key, err,
-			)
-		}
-
-		m[key] = filter.value(prop, val)
-	default:
-		d("resolving %d props concurrently", len(concurrentProps))
-
-		group := r.execPool.NewGroupContext(ctx)
-
-		// Resolve the rest of concurrent props in pool. Each prop resolution
-		// may return an error.
-		for _, prop := range concurrentProps {
-			group.SubmitErr(func() (Result, error) {
-				val, err := prop.Value(ctx)
-				return Result{Value: val, Err: err}, nil
-			})
-		}
-
-		concurrentStart := time.Now()
-
-		results, err := group.Wait()
-
-		r.concurrentPropsDuration.Record(
-			ctx,
-			float64(time.Since(concurrentStart).Milliseconds()),
-		)
-
-		if err != nil {
-			return nil, nil, fmt.Errorf("inertia: failed to resolve concurrent props: %w", err)
-		}
-
-		for i, result := range results {
-			prop := concurrentProps[i]
-			key := prop.Key()
-
-			if result.Err != nil {
-				if re, ok := errors.AsType[*inertiaprop.RescueError](result.Err); ok {
-					d("rescued prop %q: %v", re.Key, re.Err)
-					rescuedProps = append(rescuedProps, re.Key)
-
-					continue
-				}
-
-				return nil, nil, fmt.Errorf(
-					"inertia: failed to resolve prop %s: %w",
-					key, result.Err,
-				)
-			}
-
-			m[key] = filter.value(prop, result.Value)
-		}
-	}
-
-	if rescuedPropsCount := len(rescuedProps); rescuedPropsCount > 0 {
-		r.rescuedPropsCounter.Add(ctx, int64(rescuedPropsCount))
-	}
-
-	return m, rescuedProps, nil
-}
-
-// shouldSkipOnceProp returns whether the given prop should be skipped
-// from being returned to a client.
-func shouldSkipOnceProp(prop inertiaprop.Prop, exceptOnceProps []string) bool {
-	once, ok := prop.Onceable()
-	if !ok || once.Fresh || !slices.Contains(exceptOnceProps, cmp.Or(once.Key, prop.Key())) {
-		return false
-	}
-
-	return true
-}
-
-// makeDeferredProps creates a map of deferred props that should be resolved
-// on the client side.
-func makeDeferredProps(req Request, componentName string, props []inertiaprop.Prop) map[string][]string {
-	// If the request is partial, then the client already got information
-	// about the deferred props in the initial request so we don't need to
-	// send them again.
-	if req.PartialComponent == componentName {
-		return nil
-	}
-
-	m := make(map[string][]string)
-
-	for _, prop := range props {
-		deferred, ok := prop.Deferrable()
-		if !ok {
-			continue
-		}
-
-		// Skip deferred props that are also once-per-session props the client
-		// has already loaded. The client will never request these again so
-		// advertising them as deferred would be misleading.
-		if shouldSkipOnceProp(prop, req.ExceptOnceProps) {
-			continue
-		}
-
-		key := prop.Key()
-		debug.Assert(deferred != nil, "the property %s must be deferrable", key)
-
-		// If there is no group yet, create a pre-sized slice so the first
-		// append doesn't allocate.
-		group, ok := m[deferred.Group]
-		if !ok {
-			group = make([]string, 0, 4)
-		}
-
-		group = append(group, key)
-		m[deferred.Group] = group
-	}
-
-	if len(m) == 0 {
-		return nil
-	}
-
-	d("deferred props: %d groups", len(m))
-
-	return m
-}
-
-// makeOnceProps creates a once piece of the response to the client.
-func makeOnceProps(props []inertiaprop.Prop) map[string]OnceProp {
-	m := make(map[string]OnceProp)
-
-	for _, prop := range props {
-		once, ok := prop.Onceable()
-		if !ok {
-			continue
-		}
-
-		m[cmp.Or(once.Key, prop.Key())] = OnceProp{
-			Prop:      prop.Key(),
-			ExpiresAt: once.ExpiresAt,
-		}
-	}
-
-	if len(m) == 0 {
-		return nil
-	}
-
-	d("once props: %d", len(m))
-
-	return m
-}
-
-// makeMergeProps creates a list of props that should be merged instead of
-// being replaced on the client side.
-//
-// resetKeys contains the prop keys requested to be reset via the
-// X-Inertia-Reset header. For props matching a reset key, the merge
-// instruction (and any per-path append/prepend/match entries) is suppressed
-// while the prop value itself is still returned to the client. Scroll props
-// are an exception: their scrollProps metadata (including the reset flag) is
-// always emitted by makeScrollProps.
-//
-// The root-level append/prepend flag is mutually exclusive with path-based
-// keys: when a prop has any append or prepend path, the root-level entry is
-// suppressed and only the per-path entries are emitted.
-func makeMergeProps(props []inertiaprop.Prop, resetKeys []string, scrollMergeIntent string) (mergeProps, error) {
-	var m mergeProps
-
-	for _, prop := range props {
-		rootKey := prop.Key()
-		resetting := len(resetKeys) > 0 && slices.Contains(resetKeys, rootKey)
-
-		// Scrollable is a special case since it is a combination of merge props
-		// with a custom handling.
-		// The Scrollable prop check must be performed before the Mergeable prop check
-		// so that the scroll.Path is used for merge metadata instead of the
-		// prop's own Mergeable configuration.
-		if scroll, ok := prop.Scrollable(); ok {
-			if resetting {
-				continue
-			}
-
-			switch scrollMergeIntent {
-			case inertiaprop.ScrollMergeIntentPrepend:
-				m.prepend = append(m.prepend, scroll.Path)
-			case inertiaprop.ScrollMergeIntentAppend, "":
-				// Default to append when no intent is present (initial load or
-				// non-infinite-scroll visits).
-				m.append = append(m.append, scroll.Path)
-			default:
-				return mergeProps{}, fmt.Errorf("invalid scroll merge intent: %s", scrollMergeIntent)
-			}
-
-			continue
-		}
-
-		if resetting {
-			continue
-		}
-
-		if merge, ok := prop.Mergeable(); ok {
-			hasAppend := false
-
-			for _, key := range merge.AppendKeys {
-				if key == "" {
-					continue
-				}
-
-				m.append = append(m.append, inertiaprop.QualifyPath(rootKey, key))
-				hasAppend = true
-			}
-
-			hasPrepend := false
-
-			for _, key := range merge.PrependKeys {
-				if key == "" {
-					continue
-				}
-
-				m.prepend = append(m.prepend, inertiaprop.QualifyPath(rootKey, key))
-				hasPrepend = true
-			}
-
-			switch {
-			case merge.DeepMerge:
-				m.deepMerge = append(m.deepMerge, rootKey)
-			case !hasAppend && !hasPrepend:
-				if !merge.Append {
-					m.prepend = append(m.prepend, rootKey)
-				} else {
-					m.append = append(m.append, rootKey)
-				}
-			}
-
-			for _, key := range merge.MatchOn {
-				if key == "" {
-					continue
-				}
-
-				m.matchOn = append(m.matchOn, inertiaprop.QualifyPath(rootKey, key))
-			}
-		}
-	}
-
-	d("merge props: append=%d prepend=%d deepMerge=%d matchOn=%d",
-		len(m.append), len(m.prepend), len(m.deepMerge), len(m.matchOn))
-
-	return m, nil
-}
-
-func makeScrollProps(props []inertiaprop.Prop, resetKeys []string, values map[string]any) map[string]ScrollProp {
-	m := make(map[string]ScrollProp)
-
-	for _, prop := range props {
-		scroll, ok := prop.Scrollable()
-		if !ok {
-			continue
-		}
-
-		key := prop.Key()
-		if _, ok := values[key]; !ok {
-			continue
-		}
-
-		m[key] = ScrollProp{
-			PageName:     scroll.PageName,
-			PreviousPage: scroll.PreviousPage,
-			NextPage:     scroll.NextPage,
-			CurrentPage:  scroll.CurrentPage,
-			Reset:        len(resetKeys) > 0 && slices.Contains(resetKeys, key),
-		}
-	}
-
-	if len(m) == 0 {
-		return nil
-	}
-
-	d("scroll props: %d", len(m))
-
-	return m
-}
-
-// Result is a generic value-or-error container.
-//
-// It is used with pond's ResultPool so that every worker's outcome is
-// collected as data rather than aborting the group on the first error.
+// Result keeps individual errors from aborting the entire worker group.
 type Result struct {
 	Value any
 	Err   error
 }
 
-// mergeProps holds the properties for the mergeable props.
-type mergeProps struct {
-	append    []string
-	prepend   []string
-	deepMerge []string
-	matchOn   []string
+func resolve(ctx context.Context, prop inertiaprop.Prop) Result {
+	value, err := prop.Value(ctx)
+	return Result{Value: value, Err: err}
+}
+
+func (r *Renderer) resolveProps(
+	ctx context.Context,
+	page *Page,
+	props []resolvedProp,
+	req *Request,
+	partial bool,
+) error {
+	var concurrent []*resolvedProp
+
+	for i := range props {
+		field := &props[i]
+		prop := field.prop
+
+		if !partial {
+			field.match = withMetadata
+
+			if len(req.ExceptOnceProps) > 0 {
+				once, ok := prop.Onceable()
+				field.cached = ok && !once.Fresh &&
+					slices.Contains(req.ExceptOnceProps, cmp.Or(once.Key, field.path))
+			}
+
+			if field.cached || prop.IsFirstLoadIgnorable() {
+				continue
+			}
+		} else {
+			field.match = req.match(field.path)
+			if field.match == excluded && !prop.BypassPartialFilters() {
+				continue
+			}
+
+			if prop.Concurrent() {
+				concurrent = append(concurrent, field)
+				continue
+			}
+		}
+
+		if err := page.addResult(field, resolve(ctx, prop), partial); err != nil {
+			return err
+		}
+	}
+
+	switch len(concurrent) {
+	case 0:
+		return nil
+	case 1:
+		// Avoid starting a task group for a single prop.
+		field := concurrent[0]
+		return page.addResult(field, resolve(ctx, field.prop), true)
+	}
+
+	d("resolving %d props concurrently", len(concurrent))
+
+	group := r.execPool.NewGroupContext(ctx)
+	for _, field := range concurrent {
+		group.Submit(func() Result { return resolve(ctx, field.prop) })
+	}
+
+	start := time.Now()
+	results, err := group.Wait()
+
+	r.concurrentPropsDuration.Record(ctx, float64(time.Since(start).Milliseconds()))
+
+	if err != nil {
+		return fmt.Errorf("inertia: failed to resolve concurrent props: %w", err)
+	}
+
+	// Wait returns results in submission order. Only this goroutine mutates the page.
+	for i, result := range results {
+		if err := page.addResult(concurrent[i], result, true); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (p *Page) addResult(field *resolvedProp, result Result, partial bool) error {
+	if partial && result.Err != nil {
+		if rescue, ok := errors.AsType[*inertiaprop.RescueError](result.Err); ok {
+			d("rescued prop %q: %v", field.path, rescue.Err)
+			p.RescuedProps = append(p.RescuedProps, field.path)
+
+			return nil
+		}
+	}
+
+	if result.Err != nil {
+		return fmt.Errorf("inertia: failed to resolve prop %s: %w", field.path, result.Err)
+	}
+
+	field.value = result.Value
+	field.resolved = true
+
+	return nil
+}
+
+// Allocate a metadata map only when the page actually uses that capability.
+func put[T any](dst *map[string]T, key string, value T) {
+	if *dst == nil {
+		*dst = make(map[string]T)
+	}
+
+	(*dst)[key] = value
+}
+
+// populate emits values and metadata in declaration order, even when some
+// callbacks ran concurrently. Omitted initial props can still carry metadata.
+func (p *Page) populate(req Request, props []resolvedProp, partial bool) error {
+	for i := range props {
+		field := &props[i]
+		prop, key := field.prop, field.path
+
+		if field.resolved {
+			p.setProp(key, field.value)
+		} else if partial {
+			continue
+		}
+
+		reset := slices.Contains(req.ResetProps, key)
+
+		scroll, scrollable := prop.Scrollable()
+		if scrollable && field.resolved {
+			put(&p.ScrollProps, key, ScrollProp{
+				PageName:     scroll.PageName,
+				PreviousPage: scroll.PreviousPage,
+				NextPage:     scroll.NextPage,
+				CurrentPage:  scroll.CurrentPage,
+				Reset:        reset,
+			})
+		}
+
+		if field.match != withMetadata {
+			continue
+		}
+
+		if once, ok := prop.Onceable(); ok {
+			put(&p.OnceProps, cmp.Or(once.Key, key), OnceProp{
+				Prop: key, ExpiresAt: once.ExpiresAt,
+			})
+		}
+
+		if !partial {
+			if deferred, ok := prop.Deferrable(); ok && !field.cached {
+				group := deferred.Group
+				put(&p.DeferredProps, group, append(p.DeferredProps[group], key))
+			}
+
+			// Deferred props still advertise how to merge their follow-up response.
+			if field.cached && !prop.IsFirstLoadIgnorable() {
+				continue
+			}
+		}
+
+		if reset {
+			continue
+		}
+
+		// Scroll uses the pagination wrapper path instead of the prop's merge options.
+		if scrollable {
+			path := inertiaprop.QualifyPath(key, scroll.Wrapper)
+
+			switch req.ScrollMergeIntent {
+			case inertiaprop.ScrollMergeIntentPrepend:
+				p.PrependProps = append(p.PrependProps, path)
+			case inertiaprop.ScrollMergeIntentAppend, "":
+				p.MergeProps = append(p.MergeProps, path)
+			default:
+				return fmt.Errorf("invalid scroll merge intent: %s", req.ScrollMergeIntent)
+			}
+
+			continue
+		}
+
+		merge, ok := prop.Mergeable()
+		if !ok {
+			continue
+		}
+
+		hasAppend := appendPaths(&p.MergeProps, key, merge.AppendKeys)
+		hasPrepend := appendPaths(&p.PrependProps, key, merge.PrependKeys)
+		appendPaths(&p.MatchPropsOn, key, merge.MatchOn)
+
+		switch {
+		case merge.DeepMerge:
+			p.DeepMergeProps = append(p.DeepMergeProps, key)
+		case hasAppend || hasPrepend:
+			// Explicit paths replace the root instruction.
+			continue
+		case merge.Append:
+			p.MergeProps = append(p.MergeProps, key)
+		default:
+			p.PrependProps = append(p.PrependProps, key)
+		}
+	}
+
+	d("merge props: append=%d prepend=%d deepMerge=%d matchOn=%d",
+		len(p.MergeProps), len(p.PrependProps), len(p.DeepMergeProps), len(p.MatchPropsOn))
+
+	if !partial {
+		d("deferred props: %d groups", len(p.DeferredProps))
+	}
+
+	d("scroll props: %d", len(p.ScrollProps))
+	d("once props: %d", len(p.OnceProps))
+
+	return nil
+}
+
+func appendPaths(dst *[]string, root string, paths []string) bool {
+	before := len(*dst)
+
+	for _, path := range paths {
+		if path != "" {
+			*dst = append(*dst, inertiaprop.QualifyPath(root, path))
+		}
+	}
+
+	return len(*dst) > before
 }

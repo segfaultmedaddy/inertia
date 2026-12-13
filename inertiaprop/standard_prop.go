@@ -46,7 +46,8 @@ type Prop struct {
 
 // New creates a standard prop.
 //
-// It is included on standard visits and optionally during partial reloads when requested via only/except.
+// The value is sent intact, including structs, maps, and slices. Use Group
+// to make individual children selectable during partial reloads.
 // Options such as WithMerge and WithOnce customize the prop's behavior.
 func New(key string, val any, opts ...Option) *Prop {
 	debug.Assert(key != "", "key must be non-empty")
@@ -86,9 +87,6 @@ func NewLazy(key string, valFn inertiaprop.Lazy, opts ...Option) *Prop {
 }
 
 func (p *Prop) Key() string { return p.key }
-
-// IsLazy reports whether the entire value is resolved by a callback.
-func (p *Prop) IsLazy() bool { return p.valFn != nil }
 
 func (p *Prop) Value(ctx context.Context) (any, error) {
 	if p.valFn != nil {

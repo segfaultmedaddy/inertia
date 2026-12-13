@@ -1,6 +1,7 @@
 package inertiascroll
 
 import (
+	"cmp"
 	"context"
 
 	"go.inout.gg/foundations/debug"
@@ -81,11 +82,11 @@ func New(key string, value any, opts ...Option) *Prop {
 		opt(&config)
 	}
 
-	prop := &Prop{
+	return &Prop{
 		val:      value,
 		deferred: config.deferred,
 		scroll: &inertiaprop.Scrollable{
-			Path:         inertiaprop.QualifyPath(key, "data"),
+			Wrapper:      cmp.Or(config.wrapper, "data"),
 			PageName:     config.pageName,
 			PreviousPage: config.previousPage,
 			NextPage:     config.nextPage,
@@ -99,12 +100,6 @@ func New(key string, value any, opts ...Option) *Prop {
 			PrependKeys: nil,
 		},
 	}
-
-	if config.wrapper != "" {
-		prop.scroll.Path = inertiaprop.QualifyPath(key, config.wrapper)
-	}
-
-	return prop
 }
 
 func (p *Prop) Key() string { return p.key }

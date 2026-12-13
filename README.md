@@ -140,6 +140,31 @@ func main() {
 }
 ```
 
+## Nested props
+
+Use `inertiaprop.Group` to make children independently selectable on partial
+reloads. For example, given a `user` and a `permissions` callback of type
+`inertia.LazyFunc`:
+
+```go
+props := inertia.Props{
+    inertiaprop.Group("auth",
+        inertiaprop.New("user", user),
+        inertiaoptional.New("permissions", permissions),
+    ),
+}
+```
+
+The initial visit sends `auth.user`. A reload with `only: ['auth.permissions']`
+runs the callback and sends just `permissions` under `auth`. Requesting `auth`
+selects both children. Groups can nest, and metadata uses full paths such as
+`auth.permissions`.
+
+`inertiaprop.New("auth.user", user)` declares the same leaf as the grouped
+form. A later declaration of the same path overrides the earlier one. A path
+cannot be both a leaf and a group. Leaf values, including structs, maps, and
+slices, are sent intact; use groups for fields you want to filter separately.
+
 ## License
 
 MIT licensed.
