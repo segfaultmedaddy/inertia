@@ -80,7 +80,7 @@ type Scrollable struct {
 	NextPage     any
 	CurrentPage  any
 	PageName     string
-	Path         string
+	Wrapper      string
 }
 
 // QualifyPath joins a prop key with a nested path using dot notation.
