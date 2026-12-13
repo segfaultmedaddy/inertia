@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -311,8 +312,130 @@ func TestRenderer_PartialResolution(t *testing.T) {
 	)
 }
 
+func TestRenderer_GroupedProps(t *testing.T) {
+	t.Parallel()
+
+	t.Run("it should resolve only the requested leaf when a partial reload selects a nested optional prop",
+		func(t *testing.T) {
+			t.Parallel()
+
+			permissions := inertiatest.NewTestLazyFunc(func(context.Context) (any, error) {
+				return []string{"read"}, nil
+			})
+			sibling := inertiatest.NewTestLazyFunc(func(context.Context) (any, error) {
+				return "unrequested", nil
+			})
+
+			page, err := inertiatest.TestRender(t, inertiaprotocol.Request{
+				URL:              "/profile",
+				PartialComponent: inertiatest.DefaultComponent,
+				PartialData:      []string{"auth.user.permissions"},
+			}, inertiatest.WithProps(
+				inertiaprop.Group("auth",
+					inertiaprop.NewLazy("roles", sibling),
+					inertiaprop.Group("user",
+						inertiaprop.NewLazy("name", sibling),
+						inertiaoptional.New("permissions", permissions,
+							inertiaoptional.WithOnce(inertiaonce.NewOnceOpts()),
+						),
+					),
+				),
+			))
+
+			require.NoError(t, err)
+			permissions.ExpectCalledOnce(t)
+			sibling.ExpectNotCalled(t)
+			assert.Equal(t, map[string]any{
+				"auth": map[string]any{
+					"user": map[string]any{"permissions": []string{"read"}},
+				},
+			}, page.Props)
+			assert.Equal(t, map[string]inertiaprotocol.OnceProp{
+				"auth.user.permissions": {Prop: "auth.user.permissions"},
+			}, page.OnceProps)
+		},
+	)
+
+	t.Run("it should keep scroll metadata when a partial reload selects a group except one subtree",
+		func(t *testing.T) {
+			t.Parallel()
+
+			posts := map[string][]int{"rows": {1, 2}}
+			private := inertiatest.NewTestLazyFunc(func(context.Context) (any, error) {
+				return "hidden", nil
+			})
+
+			page, err := inertiatest.TestRender(t, inertiaprotocol.Request{
+				URL:              "/feed",
+				PartialComponent: inertiatest.DefaultComponent,
+				PartialData:      []string{"feed"},
+				PartialExcept:    []string{"feed.private"},
+			}, inertiatest.WithProps(
+				inertiaprop.Group("feed",
+					inertiascroll.New("posts", posts,
+						inertiascroll.WithWrapper("rows"),
+						inertiascroll.WithPageName("cursor"),
+					),
+					inertiaprop.Group("private",
+						inertiaprop.NewLazy("drafts", private,
+							inertiaprop.WithMerge(inertiamerge.NewAppendRoot()),
+						),
+					),
+				),
+			))
+
+			require.NoError(t, err)
+			private.ExpectNotCalled(t)
+			assert.Equal(t, map[string]any{"posts": posts}, page.Props["feed"])
+			assert.Equal(t, []string{"feed.posts.rows"}, page.MergeProps)
+			assert.Equal(t, map[string]inertiaprotocol.ScrollProp{
+				"feed.posts": {PageName: "cursor"},
+			}, page.ScrollProps)
+		},
+	)
+}
+
 func TestRenderer_ConcurrentResolution(t *testing.T) {
 	t.Parallel()
+
+	t.Run("it should resolve grouped props concurrently when both opt in on an initial visit",
+		func(t *testing.T) {
+			t.Parallel()
+
+			// Neither callback can finish until the other has started.
+			statsStarted, membersStarted := make(chan struct{}), make(chan struct{})
+			fetch := func(value string, started, other chan struct{}) *inertiatest.TestLazyFunc {
+				return inertiatest.NewTestLazyFunc(func(context.Context) (any, error) {
+					close(started)
+
+					select {
+					case <-other:
+						return value, nil
+					case <-time.After(5 * time.Second):
+						return nil, errors.New("timed out waiting for the other prop to start")
+					}
+				})
+			}
+
+			stats := fetch("totals", statsStarted, membersStarted)
+			members := fetch("Roman", membersStarted, statsStarted)
+			dashboard := inertiaprop.Group("dashboard",
+				inertiaprop.NewLazy("stats", stats, inertiaprop.WithConcurrent),
+				inertiaprop.Group("team",
+					inertiaprop.NewLazy("members", members, inertiaprop.WithConcurrent),
+				),
+			)
+
+			page, err := inertiatest.TestRender(t, inertiaprotocol.Request{URL: "/dashboard"},
+				inertiatest.WithProps(dashboard),
+			)
+			require.NoError(t, err)
+			assert.Equal(t, map[string]any{
+				"stats": "totals",
+				"team":  map[string]any{"members": "Roman"},
+			}, page.Props["dashboard"])
+		},
+	)
 
 	t.Run("it should aggregate rescued keys and not fail when concurrent props fail with RescueError",
 		func(t *testing.T) {
