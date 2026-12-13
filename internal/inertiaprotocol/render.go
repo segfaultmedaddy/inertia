@@ -182,11 +182,11 @@ func (r *Renderer) resolveProps(
 			if field.match == excluded && !prop.BypassPartialFilters() {
 				continue
 			}
+		}
 
-			if prop.Concurrent() {
-				concurrent = append(concurrent, field)
-				continue
-			}
+		if prop.Concurrent() {
+			concurrent = append(concurrent, field)
+			continue
 		}
 
 		if err := page.addResult(field, resolve(ctx, prop), partial); err != nil {
@@ -200,7 +200,7 @@ func (r *Renderer) resolveProps(
 	case 1:
 		// Avoid starting a task group for a single prop.
 		field := concurrent[0]
-		return page.addResult(field, resolve(ctx, field.prop), true)
+		return page.addResult(field, resolve(ctx, field.prop), partial)
 	}
 
 	d("resolving %d props concurrently", len(concurrent))
@@ -221,7 +221,7 @@ func (r *Renderer) resolveProps(
 
 	// Wait returns results in submission order. Only this goroutine mutates the page.
 	for i, result := range results {
-		if err := page.addResult(concurrent[i], result, true); err != nil {
+		if err := page.addResult(concurrent[i], result, partial); err != nil {
 			return err
 		}
 	}
