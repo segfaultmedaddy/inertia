@@ -179,8 +179,16 @@ func (r *Renderer) resolveProps(
 			}
 		} else {
 			field.match = req.match(field.path)
-			if field.match == excluded && !prop.BypassPartialFilters() {
-				continue
+			if field.match == excluded {
+				if !prop.BypassPartialFilters() {
+					continue
+				}
+
+				// Always props bypass their own filter, not their parent's.
+				dot := strings.LastIndexByte(field.path, '.')
+				if dot >= 0 && req.match(field.path[:dot]) == excluded {
+					continue
+				}
 			}
 		}
 

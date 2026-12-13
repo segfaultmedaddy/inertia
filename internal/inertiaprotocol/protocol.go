@@ -23,15 +23,15 @@ type Page struct {
 }
 
 type ScrollProp struct {
-	PreviousPage any    `json:"previousPage,omitempty"`
-	NextPage     any    `json:"nextPage,omitempty"`
+	PreviousPage any    `json:"previousPage"`
+	NextPage     any    `json:"nextPage"`
 	CurrentPage  any    `json:"currentPage"`
 	PageName     string `json:"pageName"`
 
 	// Reset instructs the client to clear the scroll container before applying
 	// this page's data. It is set when the prop key appears in the
 	// X-Inertia-Reset request header.
-	Reset bool `json:"reset,omitempty"`
+	Reset bool `json:"reset"`
 }
 
 type OnceProp struct {

@@ -45,8 +45,9 @@
   "users": {
    "currentPage": 1,
    "nextPage": 2,
-   "pageName": "",
-   "previousPage": null
+   "pageName": "page",
+   "previousPage": null,
+   "reset": false
   }
  },
  "url": "/users",
@@ -289,7 +290,10 @@
  "scrollProps": {
   "users": {
    "currentPage": null,
-   "pageName": ""
+   "nextPage": null,
+   "pageName": "page",
+   "previousPage": null,
+   "reset": false
   }
  },
  "url": "/users",
@@ -340,7 +344,10 @@
  "scrollProps": {
   "users": {
    "currentPage": null,
-   "pageName": ""
+   "nextPage": null,
+   "pageName": "page",
+   "previousPage": null,
+   "reset": false
   }
  },
  "url": "/users",

@@ -17,7 +17,8 @@
    "currentPage": 1,
    "nextPage": 2,
    "pageName": "page",
-   "previousPage": null
+   "previousPage": null,
+   "reset": false
   }
  },
  "url": "/users",
@@ -41,7 +42,10 @@
  "scrollProps": {
   "users": {
    "currentPage": null,
-   "pageName": ""
+   "nextPage": null,
+   "pageName": "page",
+   "previousPage": null,
+   "reset": false
   }
  },
  "url": "/users",
@@ -68,7 +72,10 @@
  "scrollProps": {
   "users": {
    "currentPage": null,
-   "pageName": ""
+   "nextPage": null,
+   "pageName": "page",
+   "previousPage": null,
+   "reset": false
   }
  },
  "url": "/users",
@@ -92,7 +99,10 @@
  "scrollProps": {
   "users": {
    "currentPage": null,
-   "pageName": ""
+   "nextPage": null,
+   "pageName": "page",
+   "previousPage": null,
+   "reset": false
   }
  },
  "url": "/users",
@@ -116,7 +126,10 @@
  "scrollProps": {
   "users": {
    "currentPage": null,
-   "pageName": ""
+   "nextPage": null,
+   "pageName": "page",
+   "previousPage": null,
+   "reset": false
   }
  },
  "url": "/users",
@@ -138,7 +151,7 @@
   "users": {
    "currentPage": 1,
    "nextPage": 2,
-   "pageName": "",
+   "pageName": "page",
    "previousPage": null,
    "reset": true
   }
@@ -165,8 +178,9 @@
   "users": {
    "currentPage": 1,
    "nextPage": 2,
-   "pageName": "",
-   "previousPage": null
+   "pageName": "page",
+   "previousPage": null,
+   "reset": false
   }
  },
  "url": "/users",
@@ -190,7 +204,10 @@
  "scrollProps": {
   "users": {
    "currentPage": null,
-   "pageName": ""
+   "nextPage": null,
+   "pageName": "page",
+   "previousPage": null,
+   "reset": false
   }
  },
  "url": "/users",
@@ -220,11 +237,17 @@
  "scrollProps": {
   "notifications": {
    "currentPage": null,
-   "pageName": ""
+   "nextPage": null,
+   "pageName": "page",
+   "previousPage": null,
+   "reset": false
   },
   "users": {
    "currentPage": null,
-   "pageName": ""
+   "nextPage": null,
+   "pageName": "page",
+   "previousPage": null,
+   "reset": false
   }
  },
  "url": "/users",
