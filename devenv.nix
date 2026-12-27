@@ -51,7 +51,7 @@ let
 
     languages.go = {
       enable = true;
-      version = "1.26.4";
+      version = "1.27.5";
     };
 
     env.GOTOOLCHAIN = lib.mkForce "local";

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/url"
+	"path"
 
 	"go.inout.gg/foundations/must"
 )
@@ -17,8 +18,9 @@ func parseTemplate(name string, content string) *template.Template {
 
 // newTemplate creates a new template with Vite support.
 func newTemplate(cfg *Config) *template.Template {
-	viteClientURL := must.Must(url.JoinPath(cfg.ViteAddress, "@vite/client"))
-	viteReactRefreshURL := must.Must(url.JoinPath(cfg.ViteAddress, "@react-refresh"))
+	base := must.Must(url.Parse(cfg.ViteAddress))
+	viteClientURL := base.JoinPath("@vite/client").String()
+	viteReactRefreshURL := base.JoinPath("@react-refresh").String()
 	viteClientTemplate := fmt.Sprintf(`<script type="module" src="%s"></script>`, viteClientURL)
 	viteReactRefreshTemplate := fmt.Sprintf(`<script type="module">
   import RefreshRuntime from "%s";
@@ -29,11 +31,18 @@ func newTemplate(cfg *Config) *template.Template {
 </script>`, viteReactRefreshURL)
 
 	tpl := template.New(cfg.TemplateName).Funcs(template.FuncMap{
-		"viteResource": func(path string) template.HTML {
-			url := must.Must(url.JoinPath(cfg.ViteAddress, path))
+		"viteResource": func(resource string) template.HTML {
+			// URL.Path holds decoded text. Accept both raw and already escaped asset names.
+			if decoded, err := url.PathUnescape(resource); err == nil {
+				resource = decoded
+			}
+
+			// Resolve dot segments within the Vite root before adding the server's base path.
+			asset := *base
+			asset.Path = path.Join(base.Path, path.Clean("/"+resource))
 
 			//nolint:gosec
-			return template.HTML(fmt.Sprintf(`<script type="module" src="%s"></script>`, url))
+			return template.HTML(fmt.Sprintf(`<script type="module" src="%s"></script>`, asset.String()))
 		},
 	})
 
