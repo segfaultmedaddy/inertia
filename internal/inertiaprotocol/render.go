@@ -279,6 +279,11 @@ func (p *Page) populate(req Request, props []resolvedProp, partial bool) error {
 			continue
 		}
 
+		if live, ok := prop.(interface{ LiveMetadata() LiveProp }); ok &&
+			(field.match == withMetadata || prop.BypassPartialFilters()) {
+			put(&p.LiveProps, key, live.LiveMetadata())
+		}
+
 		reset := slices.Contains(req.ResetProps, key)
 
 		scroll, scrollable := prop.Scrollable()
