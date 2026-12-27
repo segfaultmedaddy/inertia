@@ -34,6 +34,7 @@ linters:
   disable:
     - cyclop # cyclomatic complexity, biased bs
     - err113 # wants errors to be defined as var upfront, annoying
+    - exhaustruct_v5 # Keep the existing exhaustruct checks and per-line exceptions.
     - funlen # detects long functions, annoying
     - gocognit # calculates cognitive complexity, biased bs
     - gocyclo # another cyclomatic complexity, biased bs
